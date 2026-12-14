@@ -13,7 +13,8 @@
 
   The mech stands in the pose of its shape. It is drawn by the renderer which draws the
   mechs on the canvas, so it costs no other WebGL canvas. So are still pictures of a
-  shape, as for the tiles of the Mech Designer: a browser only allows a few canvases.
+  shape, as for the tiles of the Mech Designer, which may draw them at a quality of
+  their own: a browser only allows a few canvases.
 */
 
 import { Camera, Figure } from "../../engine/shape-core/src/index.js";
@@ -62,7 +63,7 @@ export function drawToken(shape, image, size = SIZE, into = null) {
   return canvas;
 }
 
-export async function stillBytes(shape, size, { heading = 150, tilt = 40 } = {}) {
+export async function stillBytes(shape, size, { heading = 150, tilt = 40, quality = graphics.quality } = {}) {
   const { canvas, renderer } = sharedRenderer();
   const figure = new Figure(shape);
   const camera = new Camera(heading, tilt);
@@ -73,7 +74,7 @@ export async function stillBytes(shape, size, { heading = 150, tilt = 40 } = {})
 
   if (canvas.width !== size || canvas.height !== size) Object.assign(canvas, { width: size, height: size });
 
-  renderer.quality = graphics.quality;
+  renderer.quality = quality;
   renderer.clear();
   renderer.draw(figure, camera);
   copy.getContext("2d").drawImage(canvas, 0, 0);

@@ -1,4 +1,5 @@
 export { Shape } from "./shape/shape.js";
+export { hash } from "./shape/stamp.js";
 export { Author } from "./file/author.js";
 export { Placement } from "./shape/placement.js";
 export { uuid } from "./file/uuid.js";
