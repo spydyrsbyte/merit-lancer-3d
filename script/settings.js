@@ -7,9 +7,11 @@
   better although the feet slide a little.
 
   Quality is how many pixels of a texture there are to one on the screen, and how often a
-  second they are drawn.
+  second they are drawn. Graphics detail is how much is drawn in them: shine, shadows,
+  wear, and the rest (see graphics.js); auto measures this machine.
 */
 
+import { graphics, STEP_CHOICES } from "./graphics.js";
 import { ID } from "./module.js";
 
 export const QUALITY = [
@@ -32,12 +34,17 @@ export function registerSettings(redraw) {
 
   register("enabled", { scope: "client", type: Boolean, default: true, onChange: redraw });
   register("quality", { scope: "client", type: Number, default: 4, range: { min: 1, max: QUALITY.length, step: 1 }, onChange: redraw });
+  register("graphicsStep", { scope: "client", type: String, default: "auto", choices: Object.fromEntries(STEP_CHOICES.map(key => [key, `MERIT3D.Setting.graphicsStep.${key}`])), onChange: step => graphics.chooseStep(step) });
   register("motion", { scope: "client", type: String, default: "always", choices: Object.fromEntries(MOTION.map(key => [key, `MERIT3D.Setting.motion.${key}`])) });
   register("actions", { scope: "world", type: Boolean, default: true });
   register("turnLocked", { scope: "world", type: Boolean, default: true, onChange: redraw });
   register("speed", { scope: "world", type: Number, default: 4.5, range: { min: 1, max: 10, step: 0.5 } });
   register("walkPace", { scope: "world", type: Number, default: 0.5, range: { min: 0.1, max: 1.5, step: 0.05 } });
 
+  game.settings.register(ID, "graphics", { scope: "client", config: false, type: Object, default: {}, onChange: () => {
+    graphics.changed();
+    redraw();
+  } });
   game.settings.register(ID, "uniforms", { scope: "world", config: false, type: Object, default: {} });
 }
 

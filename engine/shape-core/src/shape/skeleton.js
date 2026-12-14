@@ -30,6 +30,12 @@
   hidden is hidden with it. A cut on a limb is idle.
 
   A spot cannot be right on a socket which bends, as nothing is there to carry it.
+
+  Spray is the strokes of paint on it (see paint/stroke.js), each with the owner
+  it moves with, the transform from the space of what it landed on to that owner,
+  and the shape it is in, whose materials its color can name. Those of shapes in it
+  come first, so its own cover them. A stroke on something which is not there is
+  astray, and one on something hidden is hidden with it.
 */
 
 import { which, within } from "../file/words.js";
@@ -51,8 +57,11 @@ export class Skeleton {
     this.idle = [];
     this.places = new Map();
     this.decals = [];
+    this.spray = [];
+    this.astray = [];
 
     this.#build([...shape.sockets, ...shape.decals, ...shape.plugs], shape.parts);
+    this.#sprayed(shape);
   }
 
   get sockets() {
@@ -97,6 +106,15 @@ export class Skeleton {
     const transform = inner.owner ? inner.transform : found.transform.times(inner.transform);
 
     return { ...inner, owner, transform, suffix: inner.suffix || found.suffix, hidden: found.hidden || inner.hidden };
+  }
+
+  #sprayed(shape) {
+    for (const stroke of shape.spray) {
+      const found = stroke.on ? this.#locate(stroke.on.split("/")) : { owner: null, transform: new Transform(), hidden: false };
+
+      if (!found) this.astray.push(stroke);
+      else if (!found.hidden) this.spray.push({ stroke, owner: found.owner, transform: found.transform, holder: shape });
+    }
   }
 
   #build(spots, placements) {
@@ -214,6 +232,10 @@ export class Skeleton {
 
     for (const mark of inner.decals) {
       if (!hidden) this.decals.push({ ...mark, owner: mark.owner ? copies.get(mark.owner) : owner, transform: mark.owner ? mark.transform : transform.times(mark.transform) });
+    }
+
+    for (const mark of inner.spray) {
+      if (!hidden) this.spray.push({ ...mark, owner: mark.owner ? copies.get(mark.owner) : owner, transform: mark.owner ? mark.transform : transform.times(mark.transform) });
     }
 
     for (const open of inner.sockets) {

@@ -7,6 +7,8 @@
 
   A placement or a spot of the shape can be found: the piece which carries it, the
   ground its position is measured from, and its world, the place itself at its size.
+
+  Spray is the strokes of paint on it, each with the piece it moves with.
 */
 
 import { Piece } from "./piece.js";
@@ -26,6 +28,10 @@ export class Rig {
 
   get decals() {
     return this.skeleton.decals.map(mark => ({ ...mark, piece: this.#made.get(mark.owner), world: this.#made.get(mark.owner).base.times(mark.transform) }));
+  }
+
+  get spray() {
+    return this.skeleton.spray.map(mark => ({ ...mark, piece: this.#made.get(mark.owner) })).filter(mark => mark.piece);
   }
 
   get sockets() {

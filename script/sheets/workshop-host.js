@@ -17,8 +17,13 @@
 
   Files from the computer come in through a file input, and a PNG which is written is
   given to the computer to save.
+
+  The quality of the Workshop is the graphics of this machine (see graphics.js), and a
+  change in its Quality window is kept as them.
 */
 
+import { Quality } from "../../engine/shape-core/src/index.js";
+import { graphics } from "../graphics.js";
 import { Finder, readLibrary } from "../items/finder.js";
 import { gearItemsOf, mechItemOf } from "../mechs/assembly.js";
 import { RULES_FILES } from "../mechs/motion.js";
@@ -34,11 +39,14 @@ export class WorkshopHost {
   #timer = null;
   #finished = null;
   #written = null;
+  #saving = Promise.resolve();
+  #design = null;
 
-  constructor(item, motion, changed) {
+  constructor(item, motion, changed, saved = () => {}) {
     this.#item = item;
     this.#motion = motion;
     this.changed = changed;
+    this.saved = saved;
   }
 
   get folder() {
@@ -49,13 +57,26 @@ export class WorkshopHost {
     return `${this.folder}${id}.json`;
   }
 
+  bindDesign(design) {
+    this.#design = design;
+  }
+
   async fileOf(id) {
-    const json = await this.#finder().then(finder => finder.read(id));
+    const json = this.#design?.customization[id] ?? await this.#finder().then(finder => finder.read(id));
 
     if (!json) return null;
 
     return { path: this.pathOf(id), name: json.name, bytes: encode(json) };
   }
+
+  qualityChanged = async json => {
+    if (JSON.stringify(json) === JSON.stringify(game.settings.get(ID, "graphics"))) return;
+
+    const quality = new Quality(json);
+
+    await graphics.remember(quality);
+    await game.settings.set(ID, "graphicsStep", quality.step);
+  };
 
   pickShapes = () => pickFiles(".json,.png", true);
 
@@ -63,10 +84,16 @@ export class WorkshopHost {
 
   pickTarget = async name => this.pathOf(name);
 
+  exportFile = async (name, bytes) => {
+    saveToComputer(name, bytes);
+
+    return name;
+  };
+
   beside = (path, key) => `${folderOf(path)}${key}.json`;
 
   readBeside = async (path, key) => {
-    const json = await this.#finder().then(finder => finder.read(key));
+    const json = this.#design?.customization[key] ?? this.#motion?.files.find(file => file.id === key) ?? await this.#finder().then(finder => finder.read(key));
 
     return json ? encode(json) : null;
   };
@@ -110,14 +137,14 @@ export class WorkshopHost {
   }
 
   get saving() {
-    return this.#finished ?? Promise.resolve();
+    return Promise.all([this.#finished, this.#saving]);
   }
 
   async #finder() {
     const actor = this.#item.parent;
     const items = actor ? [this.#item, mechItemOf(actor), ...gearItemsOf(actor)].filter(Boolean) : [this.#item];
 
-    return new Finder([...new Set(items)]);
+    return new Finder([...new Set(items)]).prepare();
   }
 
   async #isChanged(json) {
@@ -146,9 +173,14 @@ export class WorkshopHost {
     this.#finished = null;
     this.#written = null;
 
-    await replaceShapes(this.#item, shapes).catch(error => ui.notifications.error(error.message));
+    this.#saving = this.#saving.then(async () => {
+      const more = this.#design ? { "system.mechdata.csgid": this.#design.csgid, "system.mechdata.cid": "", [`flags.${ID}.privateDesign`]: true } : {};
 
-    written?.();
+      await replaceShapes(this.#item, shapes, { more });
+      this.saved();
+    }).catch(error => ui.notifications.error(error.message)).finally(() => written?.());
+
+    await this.#saving;
   }
 }
 
@@ -186,7 +218,8 @@ function pickFiles(accept, multiple) {
 
 function saveToComputer(path, bytes) {
   const name = path.split("/").at(-1);
-  const address = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
+  const type = /\.png$/i.test(name) ? "image/png" : /\.svg$/i.test(name) ? "image/svg+xml" : "application/json";
+  const address = URL.createObjectURL(new Blob([bytes], { type }));
   const link = Object.assign(document.createElement("a"), { href: address, download: name });
 
   link.click();

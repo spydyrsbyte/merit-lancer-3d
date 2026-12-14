@@ -58,7 +58,7 @@ export class Paints {
     const chosen = thing.materialOf(slot);
     const own = this.materials.find(([name]) => name === chosen)?.[1];
 
-    return own ?? new Material(this.#foreign(thing.shape, slot) ?? {});
+    return own ?? new Material(this.#foreign(this.#draft.shape, chosen) ?? this.#foreign(thing.shape, slot) ?? {});
   }
 
   paint(id, slot, name) {

@@ -8,14 +8,16 @@
   words of the rules (up, back, bend), in degrees or units, or as a share such as "40%".
 
   A bend is how far a joint is from where it starts, as a pose has it: turn and move,
-  each x, y and z. It becomes words the way the score reads them back (see
+  each x, y and z. A part can also hold a bend just like that, as turn and move, which
+  works for any joint, also one the rules have no words for. A joint without words is
+  written that way. It becomes words the way the score reads them back (see
   shape-animation's score.js): a word has a direction, and a joint on the mirrored side
   turns the other way around two of its axes.
 
   The timeline is the animation itself, or one of its definitions by name.
 */
 
-export const ACTIONS = ["at", "on", "play", "glow", "mark", "to", "face", "reach", "size", "spawn", "despawn", "pose"];
+export const ACTIONS = ["at", "on", "play", "glow", "mark", "to", "face", "reach", "size", "spawn", "despawn", "pose", "turn", "move"];
 export const KINDS = ["turn", "move"];
 export const SAME_TIME = 0.01;
 
@@ -92,6 +94,9 @@ export function bendInWords(rules, joint, bend, kept = {}) {
 
 export function writeBend(part, rules, joint, bend) {
   const known = new Set(wordsOf(rules, joint).map(({ word }) => word));
+
+  if (!known.size) return writeAxes(part, bend);
+
   const kept = {};
 
   for (const key of Object.keys(part)) {
@@ -102,6 +107,24 @@ export function writeBend(part, rules, joint, bend) {
   }
 
   Object.assign(part, bendInWords(rules, joint, bend, kept));
+}
+
+export function writeAxes(part, bend) {
+  for (const kind of KINDS) {
+    const values = (bend[kind] ?? [0, 0, 0]).map(value => Math.round(value * DIGITS) / DIGITS);
+
+    if (values.some(Boolean) || Array.isArray(part[kind])) part[kind] = values;
+  }
+}
+
+export function setAxis(part, kind, axis, text) {
+  const trimmed = String(text ?? "").trim();
+  const values = Array.isArray(part[kind]) ? [...part[kind]] : [0, 0, 0];
+
+  values[axis] = !trimmed ? 0 : SHARE.test(trimmed) ? trimmed : Number(trimmed);
+
+  if (values.every(value => value === 0)) delete part[kind];
+  else part[kind] = values;
 }
 
 export function setAmount(part, word, text) {

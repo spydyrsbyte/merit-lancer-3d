@@ -54,10 +54,12 @@ function shapeTools(workshop) {
     el("div", { className: "buttons" },
       button("Decals", () => workshop.openWindow("decals")),
       button("Materials", () => workshop.openWindow("materials"), { symbol: "palette" }),
+      button("Spray", () => workshop.openWindow("spray"), { className: workshop.sprayer.isOn ? "on" : "", title: "Spray paint onto the shape" }),
       button("Shapes", () => workshop.openWindow("shapes"), { symbol: "shapes", title: "The shapes which are open, to place them" }),
       button("Poses", () => workshop.openWindow("poses"), { symbol: "pose" }),
       button("Animation", () => workshop.openWindow("animation"), { symbol: "reset", title: "Play animations on this shape" }),
-      button("Rules", () => workshop.openWindow("rules"), { symbol: "rules" })),
+      button("Rules", () => workshop.openWindow("rules"), { symbol: "rules" }),
+      button("Quality", () => workshop.openWindow("quality"), { title: "How much this machine draws" })),
     el("div", { className: "buttons" },
       iconButton("undo", "Undo (Ctrl+Z)", () => workshop.undo(), { disabled: !draft.canUndo }),
       iconButton("redo", "Redo (Ctrl+Y)", () => workshop.redo(), { disabled: !draft.canRedo }))

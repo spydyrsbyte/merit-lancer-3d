@@ -5,7 +5,9 @@
 
   Each is { shape, stamp, joint, data }: the shape it is the mesh of, which version of
   that shape, the joint the piece bends on (nothing for the body), and the mesh in the
-  bytes of the engine (see mesh/file.js of shape-core), deflated and in Base64.
+  bytes of the engine (see mesh/file.js of shape-core), deflated and in Base64. They
+  are kept plain, without what a machine bakes, which is several times larger and is
+  kept in the browser instead (see graphics.js).
 
   A mesh whose stamp is not that of its shape any more is passed over by the engine,
   which then makes it anew.
@@ -38,7 +40,7 @@ export function piecesOf(shape) {
 export async function pack(pieces) {
   const packed = [];
 
-  for (const { shape, stamp, joint, mesh } of pieces) packed.push({ shape, stamp, joint, data: toBase64(await squeeze(mesh.bytes)) });
+  for (const { shape, stamp, joint, mesh } of pieces) packed.push({ shape, stamp, joint, data: toBase64(await squeeze(mesh.plain.bytes)) });
 
   return packed;
 }

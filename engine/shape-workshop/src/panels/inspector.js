@@ -46,6 +46,7 @@ function shapeFields(workshop, item) {
       checkField("Cuts", value.cut === true, on => workshop.set(id, { cut: on || undefined }), "It is taken out of everything else in this shape, instead of being seen")),
     ...paint(workshop, item),
     ...pattern(workshop, item),
+    ...(isBuiltin ? edgeFields(workshop, item) : []),
     poseChoice(workshop, item, shape),
     wordsField("Keywords", value.keywords, { list: "words-keywords", hint: "melee, blade", title: "What it is, in the words of the rules: for animations, sorting, or whatever uses them", done: keywords => workshop.set(id, { keywords }) })
   ];
@@ -186,6 +187,16 @@ function slotField(workshop, id, value, slot, label) {
       el("img", { src: workshop.swatches.of(shown), alt: "" })));
 }
 
+function edgeFields(workshop, { id, value }) {
+  const isOwn = value.edge !== undefined && value.edge !== null;
+  const rounding = workshop.draft.thing(id).rounding;
+  const own = checkField("Own edge rounding", isOwn, on => workshop.set(id, { edge: on ? rounding : undefined }), "Round the edges of this one differently from its material");
+
+  if (!isOwn) return [own];
+
+  return [own, numberField("Edge rounding", value.edge, { min: 0, max: 20, step: 0.1, set: edge => workshop.live(id, { edge }), done: () => workshop.done() })];
+}
+
 function pattern(workshop, { id, value }) {
   const slots = workshop.paints.slotsOf(id);
   const isPlain = slots.every(slot => workshop.paints.slotMaterial(id, slot).pattern === "solid");
@@ -224,12 +235,33 @@ function wholeShape(workshop) {
     note("Select something to edit it."),
     ...rulesFields(workshop),
     wordsField("Keywords", json.keywords, { list: "words-keywords", hint: "melee, blade", title: "What it is, in the words of the rules: for animations, sorting, or whatever uses them", done: keywords => workshop.setShape({ keywords }) }),
+    gameData(workshop, json.meta),
     heading("Made by"),
     ...authorFields(workshop),
     total > 1 ? note(`AI made ${ai} of the ${total} shapes in it.`) : null,
     problems.length ? heading("Check", el("span", { className: "count", textContent: String(problems.length) })) : null,
     ...problems.map(text => note(text, "problem"))
   ];
+}
+
+function gameData(workshop, meta) {
+  const shown = meta && Object.keys(meta).length ? JSON.stringify(meta) : "";
+
+  return textField("Game data (JSON)", shown, {
+    hint: '{"lancer": {"hp": 5}}', maxLength: 5000,
+    title: "What games keep with this shape, each under its own name. The workshop does not use it.",
+    done: text => {
+      try {
+        const value = text ? JSON.parse(text) : {};
+
+        if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Game data is an object, such as {\"lancer\": {\"hp\": 5}}");
+
+        workshop.setShape({ meta: value });
+      } catch (error) {
+        workshop.say(error.message);
+      }
+    }
+  });
 }
 
 function rulesFields(workshop) {

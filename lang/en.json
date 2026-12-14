@@ -15,7 +15,12 @@
       "workshop": "Workshop"
     },
     "Workshop": {
-      "Title": "Shape Workshop"
+      "Title": "Shape Workshop",
+      "Piece": "Piece",
+      "ExportPng": "Export design PNG",
+      "ExportJson": "Export design JSON",
+      "CannotEdit": "You do not own this equipment item.",
+      "NoDesign": "There is no design to export for this piece."
     },
     "Detail": {
       "Shape": "Shape",
@@ -80,6 +85,17 @@
         "Name": "Quality",
         "Hint": "How sharp mechs are, and how often a second they move. Lower is easier on a slow computer."
       },
+      "graphicsStep": {
+        "Name": "Graphics detail",
+        "Hint": "How much of the look this computer draws: shine, shadows, contact shadows, wear, grime and glow. Auto tests this computer and picks for it. Custom is set switch by switch in the Quality window of the Workshop. Spray paint shows at every step.",
+        "auto": "Auto (test this computer)",
+        "ultra": "Ultra",
+        "high": "High",
+        "medium": "Medium",
+        "low": "Low",
+        "lowest": "Lowest",
+        "custom": "Custom"
+      },
       "motion": {
         "Name": "Motion",
         "Hint": "When mechs move: never, only while they walk or act, or always, standing too.",
@@ -130,6 +146,7 @@
         "frame": "Frame",
         "equip": "Equip",
         "paint": "Paint",
+        "spray": "Spray",
         "insignia": "Insignia",
         "pose": "Pose"
       },
@@ -142,7 +159,7 @@
       "Undo": "Undo (Ctrl+Z)",
       "Redo": "Redo (Ctrl+Y)",
       "ResetLook": "Frame's look",
-      "ResetLookHint": "Back to the colors of the frame, without insignia. What is equipped stays.",
+      "ResetLookHint": "Back to the colors of the frame, without insignia or spray paint. What is equipped stays.",
       "Unsaved": "Unsaved changes",
       "SavedStatus": "Saved",
       "Save": "Save",
@@ -154,7 +171,7 @@
       "NoFrameVariants": "No variants are available for this actor's LANCER frame.",
       "YourFrame": "Your frame",
       "NoFolder": "Not in a folder",
-      "EquipHint": "Drag something onto the mech, or click it to put it in its usual place. Drag it off the mech to take it off.",
+      "EquipHint": "Select installed equipment to choose its design. Drag an existing item onto a highlighted mount to move it. Change the loadout on the LANCER sheet.",
       "NoPoints": "This frame has no mount points, so nothing can be equipped.",
       "OnMech": "On the mech",
       "FromSheet": "From your sheet",
@@ -267,7 +284,49 @@
       "AsBuilt": "As built",
       "PoseHint": "Choose how the mech stands.",
       "LooksLike": "Looks like",
-      "StandIn": "A stand-in"
+      "StandIn": "A stand-in",
+      "NoEquipment": "There is no equipment in the active LANCER loadout.",
+      "NoMount": "No mount available",
+      "NoDesign": "No matching design is available. Choose a design from the library or import one for this item.",
+      "ChooseDesign": "Choose design…",
+      "ImportDesign": "Import design…",
+      "SearchDesigns": "Search designs",
+      "Spray": {
+        "Hint": "Drag over the mech to spray it. A drag which misses the mech turns the view. Each drag is one step of undo. The paint stays with the frame or part it was sprayed on.",
+        "Builtin": "This part cannot hold paint.",
+        "Unbaked": "The paint shows in a moment, once the mech is ready for it.",
+        "Brush": "Brush",
+        "BrushName": {
+          "round": "Round",
+          "soft": "Soft",
+          "mist": "Mist",
+          "splatter": "Splatter",
+          "streak": "Streak"
+        },
+        "BrushHint": {
+          "round": "A band with an edge as sharp as the hardness",
+          "soft": "A wider band which fades from its middle",
+          "mist": "A grainy haze, thick in the middle",
+          "splatter": "Drops of all sizes thrown around the path",
+          "streak": "A band with paint running down from it in drips"
+        },
+        "OwnColor": "Any color",
+        "Erase": "Erase",
+        "size": "Size",
+        "sizeHint": "How wide the spray is",
+        "flow": "Flow",
+        "flowHint": "How much paint each stroke lays down",
+        "hardness": "Hardness",
+        "hardnessHint": "How sharp the edge of the spray is",
+        "Strokes": "Strokes",
+        "Nothing": "Nothing is sprayed yet.",
+        "Newest": "The newest {count} are listed.",
+        "RemoveAll": "Remove all",
+        "Remove": "Remove this stroke",
+        "OnFrame": "the frame",
+        "Sprayed": "{what} on {where}",
+        "Erased": "{what}, erasing, on {where}"
+      }
     }
   }
 }

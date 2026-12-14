@@ -1,13 +1,52 @@
 /*
   The materials of the shape. The five standard ones are always there. Until they are
   changed they are the usual ones, and come from whatever the shape is put in.
+
+  Below its colors and pattern, a material has its finish: how metal, rough,
+  lacquered, clear and glowing it is. Its condition is how worn and grimy, and its
+  edges how rounded. Presets set the finish or the condition in one go, and leave
+  the rest, such as the colors, as they are. A preset is lit up while the material
+  matches it.
 */
 
-import { isStandard, PATTERNS } from "../../../shape-core/src/index.js";
-import { button, checkField, colorInput, el, field, heading, note, sliderField, textField } from "../panels/ui.js";
+import { isStandard, LARGEST_EDGE, PATTERNS } from "../../../shape-core/src/index.js";
+import { button, colorInput, el, field, heading, note, sliderField, textField } from "../panels/ui.js";
 import { Floating } from "./floating.js";
 
 const COLOR_COUNTS = { solid: 1, panels: 2, rivets: 2, brushed: 2, camo: 3, stripes: 2, hex: 2, grille: 2 };
+
+const FINISHES = {
+  "Matte paint": { metal: 0, rough: 0.8, lacquer: 0, clear: 0, glow: 0 },
+  "Factory paint": { metal: 0, rough: 0.55, lacquer: 0.2, clear: 0, glow: 0 },
+  "Gloss paint": { metal: 0, rough: 0.35, lacquer: 0.8, clear: 0, glow: 0 },
+  "Bare metal": { metal: 1, rough: 0.4, lacquer: 0, clear: 0, glow: 0 },
+  "Polished": { metal: 1, rough: 0.15, lacquer: 0, clear: 0, glow: 0 },
+  "Chrome": { metal: 1, rough: 0.03, lacquer: 0, clear: 0, glow: 0 },
+  "Rubber": { metal: 0, rough: 0.95, lacquer: 0, clear: 0, glow: 0 },
+  "Glass": { metal: 0, rough: 0.05, lacquer: 0, clear: 0.85, glow: 0 },
+  "Light": { metal: 0, rough: 0.3, lacquer: 0, clear: 0, glow: 1 }
+};
+
+const CONDITIONS = {
+  "New": { wear: 0, grime: 0 },
+  "Used": { wear: 0.25, grime: 0.2 },
+  "Battered": { wear: 0.6, grime: 0.4 },
+  "Filthy": { wear: 0.3, grime: 0.9 },
+  "Wreck": { wear: 1, grime: 0.8 }
+};
+
+const FINISH_SLIDERS = [
+  ["Metal", "metal", "Painted at 0, bare metal at 1. Metal reflects in its own color."],
+  ["Roughness", "rough", "Smooth and mirror-like at 0, dull at 1."],
+  ["Lacquer", "lacquer", "A clear, glossy coat over the paint."],
+  ["Clear", "clear", "How much can be seen through it, like glass."],
+  ["Glow", "glow", "How much it shines by itself, like a light."]
+];
+
+const CONDITION_SLIDERS = [
+  ["Wear", "wear", "Paint chipped off where it sticks out, showing bare steel. The program needs to have baked the shape to show it."],
+  ["Grime", "grime", "Dirt in creases and corners, then everywhere. The program needs to have baked the shape to show it."]
+];
 
 export class Materials extends Floating {
   #workshop;
@@ -50,9 +89,36 @@ export class Materials extends Floating {
       field("Pattern", el("div", { className: "patterns" }, ...PATTERNS.map(pattern => this.#pattern(material, pattern)))),
       el("div", { className: "colors" }, ...this.#colors(material)),
       ...material.pattern === "solid" ? [] : this.#patternFields(material),
-      checkField("Bright", material.bright, bright => this.#set({ bright }), "Ignores shading, for lights and visors"),
+      heading("Finish"),
+      this.#presets(FINISHES, material),
+      ...FINISH_SLIDERS.map(([label, name, title]) => this.#slider(label, name, material, title)),
+      heading("Condition"),
+      this.#presets(CONDITIONS, material),
+      ...CONDITION_SLIDERS.map(([label, name, title]) => this.#slider(label, name, material, title)),
+      heading("Edges"),
+      sliderField("Rounding", material.edge, {
+        low: 0, high: 5, step: 0.1, title: `How rounded the edges of built-in shapes are, in units, up to ${LARGEST_EDGE}. A placement can round its own differently.`,
+        set: edge => this.#live({ edge: Math.min(LARGEST_EDGE, Math.max(0, edge)) }), done: () => this.#workshop.done()
+      }),
       isFixed && !isOwn ? note("This is the usual one. Changing it makes it belong to this shape.") : null
     ];
+  }
+
+  #presets(presets, material) {
+    const buttons = Object.entries(presets).map(([label, values]) => {
+      const isCurrent = Object.entries(values).every(([name, value]) => Math.abs(material[name] - value) < 0.001);
+
+      return button(label, () => this.#set(values), { className: isCurrent ? "on" : "" });
+    });
+
+    return el("div", { className: "buttons presets" }, ...buttons);
+  }
+
+  #slider(label, name, material, title) {
+    return sliderField(label, material[name], {
+      low: 0, high: 1, step: 0.01, title,
+      set: value => this.#live({ [name]: Math.min(1, Math.max(0, value)) }), done: () => this.#workshop.done()
+    });
   }
 
   #swatch([name, material]) {

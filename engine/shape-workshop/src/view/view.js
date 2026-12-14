@@ -13,6 +13,10 @@
 
   Others are figures drawn along with the figure, such as what an animation spawned.
 
+  Its quality says how much is drawn (see shape-core's draw/quality.js). Its
+  resolution only makes the canvas of the figure smaller, which the page then
+  stretches: the ground and the lines over it stay sharp.
+
   The ground under the pointer is where the ray meets height zero. Seen from the side
   it never does, so then it is as far away as the middle of the figure.
 */
@@ -50,6 +54,7 @@ export class View {
   #drag = null;
   #request = null;
   #home;
+  #resolution = 1;
 
   constructor(element, actions) {
     this.#home = element.ownerDocument.defaultView;
@@ -74,6 +79,16 @@ export class View {
     this.#renderer = Renderer.on(this.#picture);
     this.#renderer.decals.changed = () => this.draw();
     this.#listen();
+  }
+
+  get quality() {
+    return this.#renderer.quality;
+  }
+
+  set quality(quality) {
+    this.#renderer.quality = quality;
+    this.#resolution = quality.resolution;
+    this.draw();
   }
 
   get overlay() {
@@ -234,12 +249,16 @@ export class View {
     const width = Math.max(1, Math.round(clientWidth * this.ratio));
     const height = Math.max(1, Math.round(clientHeight * this.ratio));
 
-    if (this.#picture.width === width && this.#picture.height === height) return;
+    const sharp = { width: Math.max(1, Math.round(width * this.#resolution)), height: Math.max(1, Math.round(height * this.#resolution)) };
+    const isSame = this.#overlay.width === width && this.#overlay.height === height;
+
+    if (isSame && this.#picture.width === sharp.width && this.#picture.height === sharp.height) return;
 
     const half = Math.min(...this.#camera.extent);
 
-    for (const canvas of [this.#ground, this.#picture, this.#overlay]) Object.assign(canvas, { width, height });
+    for (const canvas of [this.#ground, this.#overlay]) Object.assign(canvas, { width, height });
 
+    Object.assign(this.#picture, sharp);
     this.#zoom(half);
   }
 

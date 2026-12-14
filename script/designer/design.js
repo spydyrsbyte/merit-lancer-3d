@@ -8,33 +8,38 @@
   The base is the same shape as it comes, from the world or the library, which is what
   "back to the color of the frame" goes back to.
 
-  Gear is what the mech item's actor has: an item for each LANCER weapon, system and mod,
-  and those which were put on by hand. Each is { key, item, lid, kind, name, csgid, at,
-  place, byHand }, where key is the item's id, or "new:<number>" for one which is put on
-  now. Gear of LANCER which is taken off stays, with place.off; gear put on by hand is
-  taken away.
+  Gear is the active LANCER loadout, paired by source item and occurrence with its 3D
+  items. A design assignment changes appearance and preserves the LANCER identity.
+  Imported designs include private shapes and animations, staged until saving.
 
   Putting gear on a mount which holds something else trades places: what was there goes
-  where the gear came from, if it fits there, and is taken off if not.
+  where the gear came from, if it fits there. Otherwise neither item is moved.
+
+  Spray paint belongs to what it was sprayed on: the mech, or one piece of gear, and
+  only while that shows the shape it was sprayed on (see items/types.js). A stroke
+  sprayed on the preview is on a placement of the loadout, and is kept by whoever that
+  placement is, on what it landed on inside of it.
 
   Its preview is the mech as it is now, built like a token builds it (see
-  mechs/loadout.js), with the frame as it is here.
+  mechs/loadout.js), with the frame as it is here. Its library keeps what it bakes in
+  the browser, as the tokens do, so what one baked the other finds.
 
   Saving writes the frame into the customization of the mech item, if it differs from
   the base, and each gear item as it is here.
 */
 
-import { Figure, Library, Shelf } from "../../engine/shape-core/src/index.js";
+import { Disk, Figure, Library, Shelf } from "../../engine/shape-core/src/index.js";
 import { entryOf } from "../items/catalog.js";
 import { Finder } from "../items/finder.js";
 import { gearOf } from "../lancer/gear.js";
+import { equippedItems } from "../items/equipped.js";
 import { gearItemsOf, mechItemOf } from "../mechs/assembly.js";
 import { Loadout } from "../mechs/loadout.js";
-import { ID, kindOf, typeOf } from "../module.js";
+import { ID, kindOf } from "../module.js";
 import { replaceShapes } from "../sheets/workshop-host.js";
 
-const NEW = "new:";
 const PREVIEW_REVISION = 1e9;
+const disk = new Disk(ID);
 
 export class Design {
   #actor;
@@ -50,23 +55,26 @@ export class Design {
   static async read(actor) {
     const mech = mechItemOf(actor);
     const items = [mech, ...gearItemsOf(actor)];
-    const { csgid, cid, insignia } = mech.system.mechdata;
+    const { csgid, cid, insignia, spray } = mech.system.mechdata;
     const frame = await new Finder(items).read(csgid);
     const base = await new Finder([]).read(csgid);
 
-    const gear = gearItemsOf(actor).map(item => ({
+    const gear = equippedItems(actor).map(({ item, gear }) => ({
       key: item.id,
       item: item.id,
-      lid: item.system.mechdata.id,
+      lid: gear.lid,
       kind: kindOf(item),
-      name: item.name,
+      name: gear.name || item.name,
       csgid: item.system.mechdata.csgid,
       at: item.system.mechdata.at,
-      place: structuredClone(item.system.mechdata.place ?? {}),
-      byHand: Boolean(item.getFlag(ID, "byHand"))
+      cid: item.system.mechdata.cid ?? "",
+      privateDesign: Boolean(item.getFlag(ID, "privateDesign")),
+      place: { ...structuredClone(item.system.mechdata.place ?? {}), off: false },
+      byHand: Boolean(item.getFlag(ID, "byHand")),
+      spray: sprayOf(item.system.mechdata.spray)
     }));
 
-    return new Design(actor, { csgid, cid, frame, base: base ?? structuredClone(frame), insignia: structuredClone(insignia ?? {}), gear });
+    return new Design(actor, { csgid, cid, frame, base: base ?? structuredClone(frame), insignia: structuredClone(insignia ?? {}), spray: sprayOf(spray), gear });
   }
 
   get actor() {
@@ -74,13 +82,14 @@ export class Design {
   }
 
   get state() {
-    const { csgid, cid, frame, base, insignia, gear } = this;
+    const { csgid, cid, frame, base, insignia, spray, gear } = this;
 
-    return JSON.stringify({ csgid, cid, frame, base, insignia, gear });
+    return JSON.stringify({ csgid, cid, frame, base, insignia, spray, gear });
   }
 
   set state(text) {
     Object.assign(this, JSON.parse(text));
+    this.#library = null;
   }
 
   get shown() {
@@ -91,21 +100,42 @@ export class Design {
     return this.gear.find(one => one.key === key && !one.removed) ?? null;
   }
 
-  addPart(entry, at = "") {
-    const key = `${NEW}${++this.#count}`;
+  get strokes() {
+    const owners = [this, ...this.shown];
 
-    this.gear.push({ key, item: key, lid: entry.lids?.[0] ?? "", kind: entry.kind, name: entry.name, csgid: entry.csgid, at, place: {}, byHand: true });
-
-    return key;
+    return owners.flatMap(owner => strokesOf(owner).map(stroke => ({ stroke, owner: owner === this ? null : owner.key })));
   }
 
-  takeOff(key) {
+  addStrokes(strokes, { framePlacement, mounts }) {
+    for (const stroke of strokes) {
+      const [placement, ...inside] = stroke.on.split("/");
+      const owner = placement === framePlacement ? this : this.find(mounts.find(mount => mount.placement === placement)?.item);
+
+      if (!owner) continue;
+      if (owner.spray.shape !== owner.csgid) owner.spray = { shape: owner.csgid, strokes: [] };
+
+      owner.spray.strokes.push({ ...stroke, on: inside.join("/") });
+    }
+  }
+
+  removeStrokes(ids) {
+    const gone = new Set(ids);
+
+    for (const owner of [this, ...this.gear]) owner.spray = { ...owner.spray, strokes: owner.spray.strokes.filter(stroke => !gone.has(stroke.id)) };
+  }
+
+  useDesign(key, entry, at = "") {
     const one = this.find(key);
 
     if (!one) return;
 
-    if (one.byHand) one.removed = true;
-    else one.place = { ...one.place, off: true };
+    one.csgid = entry.csgid;
+    one.cid = entry.cid ?? "";
+    one.privateDesign = Boolean(entry.customization);
+    if (entry.customization) one.customization = structuredClone(entry.customization);
+    if (at) one.at = at;
+
+    this.#library = null;
   }
 
   putOn(key, at, { holder = null, from = "", fits = () => false } = {}) {
@@ -116,8 +146,9 @@ export class Design {
     if (holder && holder !== key) {
       const other = this.find(holder);
 
-      if (from && fits(holder, from)) other.at = from;
-      else this.takeOff(holder);
+      if (!from || !fits(holder, from)) return;
+
+      other.at = from;
     }
 
     one.at = at;
@@ -134,14 +165,14 @@ export class Design {
 
     const loadout = new Loadout(library);
     const wanted = await this.#describe();
-    const made = await loadout.shape(this.#actor.uuid, this.#actor.name, { csgid: this.csgid, insignia: this.insignia }, wanted);
+    const made = await loadout.shape(this.#actor.uuid, this.#actor.name, { csgid: this.csgid, insignia: this.insignia, spray: this.spray }, wanted);
 
     shelf.put(JSON.parse(JSON.stringify(made)));
     library.forget(made.id);
 
     const shape = await library.load(made.id);
 
-    return { shape, library, figure: new Figure(shape), mounts: loadout.mounts, notes: [...loadout.notes, ...library.warnings], frame: library.find(this.csgid) };
+    return { shape, library, figure: new Figure(shape), mounts: loadout.mounts, framePlacement: loadout.framePlacement, notes: [...loadout.notes, ...library.warnings], frame: library.find(this.csgid) };
   }
 
   async save() {
@@ -149,34 +180,25 @@ export class Design {
     const before = mech.system.mechdata;
     const isOtherFrame = before.csgid !== this.csgid;
     const changed = JSON.stringify(this.frame) !== JSON.stringify(this.base);
-    const more = { "system.mechdata.csgid": this.csgid, "system.mechdata.cid": this.cid, "system.mechdata.insignia": this.insignia };
+    const more = { "system.mechdata.csgid": this.csgid, "system.mechdata.cid": this.cid, "system.mechdata.insignia": this.insignia, "system.mechdata.spray": this.spray };
 
     if (changed) await replaceShapes(mech, { [this.csgid]: this.frame }, { rebuild: isOtherFrame, more });
     else await mech.update({ [`system.customization.-=${this.csgid}`]: null, ...more, ...isOtherFrame ? { "system.mechdata.meshes": [] } : {} });
 
-    const items = new Map(gearItemsOf(this.#actor).map(item => [item.id, item]));
+    const items = new Map(equippedItems(this.#actor).map(({ item }) => [item.id, item]));
     const updates = [];
-    const removed = [];
-    const created = [];
 
     for (const one of this.gear) {
       const item = items.get(one.item);
-      const mechdata = { csgid: one.csgid, at: one.at, place: one.place };
 
-      if (one.removed) {
-        if (item) removed.push(item.id);
-      } else if (item) {
+      if (item) {
         const meshes = item.system.mechdata.csgid === one.csgid ? {} : { "system.mechdata.meshes": [] };
 
-        updates.push({ _id: item.id, "system.mechdata.csgid": one.csgid, "system.mechdata.at": one.at, "system.mechdata.place": one.place, ...meshes });
-      } else {
-        created.push({ name: one.name, type: typeOf(one.kind), system: { mechdata: { id: one.lid, ...mechdata }, customization: {} }, flags: { [ID]: { byHand: true } } });
+        updates.push({ _id: item.id, "system.mechdata.csgid": one.csgid, "system.mechdata.cid": one.cid, "system.mechdata.at": one.at, "system.mechdata.place": { ...one.place, off: false }, "system.mechdata.spray": one.spray, [`flags.${ID}.privateDesign`]: Boolean(one.privateDesign), ...one.customization ? { "system.customization": one.customization } : {}, ...meshes });
       }
     }
 
-    if (removed.length) await this.#actor.deleteEmbeddedDocuments("Item", removed);
     if (updates.length) await this.#actor.updateEmbeddedDocuments("Item", updates);
-    if (created.length) await this.#actor.createEmbeddedDocuments("Item", created);
   }
 
   async #makeLibrary() {
@@ -184,7 +206,9 @@ export class Design {
     const finder = await new Finder(items).prepare();
     const shelf = new Shelf();
 
-    return { shelf, library: new Library([shelf, finder]) };
+    for (const one of this.gear) for (const json of Object.values(one.customization ?? {})) shelf.put(json);
+
+    return { shelf, library: new Library([shelf, finder], disk) };
   }
 
   async #describe() {
@@ -197,7 +221,7 @@ export class Design {
       const entry = known ? null : await entryOf(one.csgid);
 
       described.push({
-        item: one.key, lid: one.lid, csgid: one.csgid, at: one.at, place: one.place, kind: one.kind, name: one.name,
+        item: one.key, lid: one.lid, csgid: one.csgid, at: one.at, place: one.place, spray: one.spray, kind: one.kind, name: one.name,
         size: known?.size ?? entry?.sizes?.[0] ?? "",
         weapon: known?.weapon ?? entry?.weapon ?? ""
       });
@@ -205,4 +229,12 @@ export class Design {
 
     return described;
   }
+}
+
+function sprayOf(json) {
+  return { shape: json?.shape ?? "", strokes: structuredClone(json?.strokes ?? []) };
+}
+
+function strokesOf({ csgid, spray }) {
+  return spray.shape === csgid ? spray.strokes : [];
 }

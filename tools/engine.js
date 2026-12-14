@@ -19,11 +19,12 @@ const MODULE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PROJECTS = join(MODULE, "..");
 
 const COPIES = [
-  ["shape-core/src", "engine/shape-core/src"],
-  ["shape-core/decals", "decals"],
-  ["shape-core/rules", "engine/shape-core/rules"],
-  ["shape-animation/src", "engine/shape-animation/src"],
-  ["shape-workshop/src", "engine/shape-workshop/src"],
+  ["CSG Bash/shape-core/src", "engine/shape-core/src"],
+  ["shape-library/decals", "decals"],
+  ["CSG Bash/shape-core/rules", "engine/shape-core/rules"],
+  ["shape-library/rules/lancer.json", "engine/shape-core/rules/lancer.json"],
+  ["CSG Bash/shape-animation/src", "engine/shape-animation/src"],
+  ["CSG Bash/shape-workshop/src", "engine/shape-workshop/src"],
   ["shape-library/index.json", "library/index.json"],
   ["shape-library/shapes", "library/shapes"]
 ];

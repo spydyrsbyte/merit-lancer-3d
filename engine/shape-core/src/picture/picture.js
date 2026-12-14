@@ -17,6 +17,9 @@
 
   It can hold animations as well: those of the shape's own, which go along with it. They
   are found by their id, as the shapes are, in the block and in the dots.
+
+  Its JSON export is a normal shape with an optional bundle of dependencies,
+  animations and Base64 meshes. It is portable without neighboring files.
 */
 
 import { Dots } from "./dots.js";
@@ -50,6 +53,8 @@ export class Picture {
   }
 
   static async read(bytes) {
+    if (bytes[0] !== 0x89) return Picture.fromJSON(JSON.parse(new TextDecoder().decode(bytes)));
+
     const png = Png.read(bytes);
     const found = fromBlock(png) ?? await fromDots(png);
 
@@ -60,12 +65,30 @@ export class Picture {
     return new Picture(top, shapes, meshes, animations);
   }
 
+  static fromJSON({ bundle, ...top }) {
+    if (!bundle) return null;
+    if (!Array.isArray(bundle.shapes) || !Array.isArray(bundle.animations) || !Array.isArray(bundle.meshes)) throw new Error("The shape bundle is incomplete");
+
+    const meshes = bundle.meshes.map(({ key, data }) => [key, Uint8Array.from(atob(data), letter => letter.charCodeAt(0))]);
+
+    return new Picture(top.id, [top, ...bundle.shapes], meshes, bundle.animations);
+  }
+
   get shapes() {
     return this.#shapes;
   }
 
   get animations() {
     return this.#animations;
+  }
+
+  toJSON() {
+    const top = this.#shapes.find(shape => shape.id === this.top);
+    const meshes = [...this.#meshes].map(([key, bytes]) => ({ key, data: base64(bytes) }));
+
+    const version = { ...top.version, minor: Math.max(1, top.version.minor) };
+
+    return { ...top, version, bundle: { shapes: this.#shapes.filter(shape => shape.id !== this.top), animations: this.#animations, meshes } };
   }
 
   async into(bytes) {
@@ -131,4 +154,12 @@ function drawn(shape, found = new Set()) {
   for (const one of shape.everything) if (!one.placements) found.add(one);
 
   return found;
+}
+
+function base64(bytes) {
+  let text = "";
+
+  for (let offset = 0; offset < bytes.length; offset += 16384) text += String.fromCharCode(...bytes.subarray(offset, offset + 16384));
+
+  return btoa(text);
 }

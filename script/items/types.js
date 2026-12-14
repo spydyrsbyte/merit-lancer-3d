@@ -16,6 +16,9 @@
                 turn, tilt and roll, flip, which colors of the mech its own colors are
                 (paint), and off, whether it is taken off the mech
     insignia    for a mech: what is at each of its insignia locations
+    spray       the spray paint the Mech Designer put on it: { shape, strokes }, strokes
+                as in a shape, on what is in that shape. They only show while it shows
+                that shape, so paint never lands on a design it was not made for
     image       how its token picture looks: the style and color of its ring, the
                 background inside of it (nothing is clear), and the camera: heading,
                 tilt and zoom (see tokens/token-image.js)
@@ -49,6 +52,7 @@ class MechData extends foundry.abstract.TypeDataModel {
         needsToken: new BooleanField({ initial: false }),
         place: new ObjectField(),
         insignia: new ObjectField(),
+        spray: new ObjectField(),
         image: new SchemaField({
           ring: new StringField({ blank: false, initial: "plain" }),
           color: new StringField({ blank: true, initial: "#c8d0d8" }),

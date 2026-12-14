@@ -52,6 +52,40 @@
   inset: 0;
 }
 
+.merit3d-workshop-box[hidden] { display: none !important; }
+
+.merit3d-piece-workshop {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.merit3d-piece-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+
+  label {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  select { flex: 1; min-width: 0; }
+  button { flex: none; width: auto; }
+}
+
+.merit3d-workshop-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
 .merit3d-detail {
   display: grid;
   grid-template-columns: 360px minmax(0, 1fr);
@@ -249,7 +283,7 @@
 
   .designer-tabs {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(6, 1fr);
     border-bottom: 1px solid var(--md-line);
 
     button {
@@ -474,6 +508,70 @@
     height: 26px;
     border: 1px solid #0006;
     border-radius: 3px;
+  }
+
+  .brushes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .spray-colors {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+
+    .swatch {
+      padding: 0;
+      cursor: pointer;
+
+      &[aria-pressed="true"] {
+        outline: 2px solid var(--md-accent);
+        outline-offset: 1px;
+      }
+    }
+
+    .own {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--md-dim);
+
+      input {
+        width: 30px;
+        height: 28px;
+        padding: 0;
+      }
+
+      &.chosen input {
+        outline: 2px solid var(--md-accent);
+        outline-offset: 1px;
+      }
+    }
+  }
+
+  .strokes li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+
+    .swatch {
+      width: 14px;
+      height: 14px;
+    }
+
+    span {
+      flex: 1;
+    }
+
+    button {
+      flex: none;
+      width: 28px;
+      height: 26px;
+    }
   }
 
   .schemes {

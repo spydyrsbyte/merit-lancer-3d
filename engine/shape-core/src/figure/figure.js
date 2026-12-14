@@ -15,8 +15,20 @@
 
   One glow can light up several places, such as both hands. Each is a spotlight,
   and there are never more than LIMIT.
+
+  The coat of a piece is the spray paint on it (see paint/coat.js), from the strokes
+  of the shape and of the shapes in it, in its colors: a stroke which names a
+  material takes the first color of that material as this figure has it. Pieces
+  whose mesh is not laid out in an atlas, such as built-in shapes and lumps, have
+  none. Figures with the same strokes on the same mesh share a coat. Spray adds to
+  the coat of one piece while a stroke is being made, with the points in the space
+  of its mesh; that piece then has a coat of its own.
+
+  Renew takes the meshes its shapes have now, such as baked ones which came in
+  after it was made, and works out what depends on them again.
 */
 
+import { Coat, coated } from "../paint/coat.js";
 import { channels, isColor, isStandard, Material, standard } from "../paint/material.js";
 import { Palette } from "../paint/palette.js";
 import { Bounds } from "../space/bounds.js";
@@ -30,6 +42,8 @@ export class Figure {
   #owners = new Map();
   #standards = new Map();
   #boxes = new Map();
+  #coats = new Map();
+  #own = new Set();
   #paint;
 
   constructor(shape, paint = {}, posed = true) {
@@ -94,7 +108,37 @@ export class Figure {
   paint(materials) {
     this.#paint = materials;
     this.#boxes.clear();
+    this.#coats.clear();
+    this.#own.clear();
     this.repaints++;
+  }
+
+  renew() {
+    for (const piece of this.pieces) piece.renew();
+
+    this.#boxes.clear();
+    this.#coats.clear();
+    this.#own.clear();
+    this.repaints++;
+  }
+
+  coatOf(piece) {
+    if (!this.#coats.has(piece)) this.#coats.set(piece, this.#coat(piece));
+
+    return this.#coats.get(piece);
+  }
+
+  spray(piece, stroke, from = 0) {
+    if (!Coat.fits(piece.mesh)) return false;
+
+    if (!this.#own.has(piece)) {
+      this.#coats.set(piece, this.coatOf(piece)?.copy() ?? new Coat(piece.mesh));
+      this.#own.add(piece);
+    }
+
+    this.#coats.get(piece).spray(stroke, this.#sprayColor(stroke, this.shape), undefined, from);
+
+    return true;
   }
 
   material(name) {
@@ -104,6 +148,22 @@ export class Figure {
     const shape = this.#owners.get(owner) ?? this.shape;
 
     return new Material({ ...shape.materials[own], ...this.#paint[name] });
+  }
+
+  #coat(piece) {
+    const marks = this.rig.spray.filter(mark => mark.piece === piece);
+    const back = piece.fitting.inverse;
+
+    return coated(piece.mesh, marks.map(({ stroke, holder, transform }) => ({ stroke, color: this.#sprayColor(stroke, holder), transform: back.times(transform) })));
+  }
+
+  #sprayColor(stroke, holder) {
+    if (stroke.erase) return null;
+
+    const own = isStandard(stroke.color) || holder === this.shape ? stroke.color : `${holder.id}:${stroke.color}`;
+    const hex = stroke.isColor ? stroke.color : this.material(own).colors[0];
+
+    return channels(hex).map(channel => channel / 255);
   }
 
   #know(shape) {
@@ -164,7 +224,7 @@ export class Figure {
 
     const { surfaces } = piece.mesh;
     const inside = owner => owner >= first && owner <= last;
-    const shining = owner => this.material(piece.materialOf(surfaces[owner].material)).bright;
+    const shining = owner => this.material(piece.materialOf(surfaces[owner].material)).glows;
 
     const points = piece.mesh.points(owner => inside(owner) && (!bright || shining(owner)));
     const box = Bounds.around(points);

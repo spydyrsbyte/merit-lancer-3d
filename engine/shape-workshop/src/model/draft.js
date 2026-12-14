@@ -21,6 +21,9 @@
 
   The rig is how it stands as it was built, not in its pose.
 
+  A change which leaves the triangles as they were, such as a color or spray paint,
+  keeps the mesh, and what it was baked with.
+
   The surroundings are the standard materials of whatever it was entered from, so that
   the hand of a mech is seen in the colors of the mech. They are not part of it. What it
   came from is remembered, as that may be the file it is saved in.
@@ -122,7 +125,7 @@ export class Draft {
     this.#items = null;
     this.shape = this.#library.put(this.#clean());
 
-    if (!this.hasRecipe && before) this.shape.accept(before.mesh);
+    if (before && (!this.hasRecipe || before.stamp === this.shape.stamp)) this.shape.accept(before.mesh);
 
     this.rig = new Rig(this.shape, false);
   }

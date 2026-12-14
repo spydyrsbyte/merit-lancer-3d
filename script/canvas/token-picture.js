@@ -5,7 +5,8 @@
   as they do for a picture.
 
   Every mech is drawn by one renderer, on a canvas of its own outside of the page, and
-  copied into the texture of its token. Browsers only allow a few WebGL canvases, and
+  copied into the texture of its token. It draws as much as the graphics of this machine
+  say (see graphics.js). Renew takes the meshes of the mech again once it was baked. Browsers only allow a few WebGL canvases, and
   this needs one whatever the number of tokens.
 
   The texture is as large as the mech can reach in any pose it is likely to take, so it
@@ -30,6 +31,7 @@
 
 import { Actor } from "../../engine/shape-animation/src/index.js";
 import { Bounds, Camera, Figure, Pose, Renderer } from "../../engine/shape-core/src/index.js";
+import { graphics } from "../graphics.js";
 import { shareAim } from "./aiming.js";
 
 export const TILT = 35;
@@ -237,6 +239,7 @@ export class TokenPicture {
     if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
 
     this.#camera.heading = this.heading;
+    drawer.quality = graphics.quality;
     drawer.clear();
 
     for (const figure of this.actor.figures) drawer.draw(figure, this.#camera);
@@ -247,6 +250,12 @@ export class TokenPicture {
     context.drawImage(canvas, 0, 0);
     this.texture?.baseTexture.update();
     this.dirty = false;
+  }
+
+  renew() {
+    for (const figure of this.actor.figures) figure.renew();
+
+    this.dirty = true;
   }
 
   destroy() {

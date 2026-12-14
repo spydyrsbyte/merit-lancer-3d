@@ -14,24 +14,31 @@
     glow      what shines: a joint, a socket or a placement, with a color, strength
               and reach, and whether only bright surfaces shine
 
-  For the joint which is chosen, each part of the step which moves it: its amounts in
-  the words of the rules, as degrees, units or a share such as "40%", and face, reach,
+  For the joint which is chosen, each part of the step which moves it: a slider for each
+  way the joint can turn or move, within how far it can go, with a box which takes a
+  share as well, such as "100%", as a pose has them; and its amounts in the words of
+  the rules, as degrees, units or a share such as "40%", and face, reach,
   size, mark, glow and play, which a joint can have as well. A part can mean more than
   one joint, such as "knee", which is every knee.
 
   The step is also shown as JSON, and can be changed there, which is everything.
 
   What the editor gives it:
-    step, time, joint, poses, points, spawned, definitions, wordsFor(joint),
+    step, time, joint, poseNames ([key, name] of each pose), points, spawned, definitions, wordsFor(joint),
     partsFor(joint) as { path, part, joints }
+    movementOf(joint)
     edit(action)   changes the step, as one step of undo: action(step)
+    liveEdit(action), doneEdit()   the same while a slider is dragged
     removeStep(), copyStep(), addPart(joint)
 */
 
-import { setAmount } from "../model/steps.js";
+import { setAmount, setAxis } from "../model/steps.js";
 import { button, checkField, el, heading, iconButton, note, select, textField } from "./ui.js";
 
 const USUAL_SPEED = 0.03;
+const AXIS_NAMES = ["x", "y", "z"];
+const FREE = { turn: [-180, 180], move: [-100, 100] };
+const AXIS_LABELS = { "turn x": "Swing", "turn y": "Spread", "turn z": "Twist", "move x": "Left and right", "move y": "Back and forward", "move z": "Down and up" };
 const SLICE = "at";
 const CLOCK = "on";
 
@@ -44,7 +51,7 @@ export function momentPanel(editor) {
     heading("Step"),
     whenRow(editor),
     textField("Mark", step.mark ?? "", { key: "step mark", hint: "fire, hit, end…", done: text => editor.edit(one => setText(one, "mark", text)) }),
-    labelled("Pose", select(step.pose ?? "", [["", "None"], ...editor.poses.map(name => [name, name])], value => editor.edit(one => setText(one, "pose", value)), "step pose")),
+    labelled("Pose", select(step.pose ?? "", [["", "None"], ...editor.poseNames.map(([key, name]) => [key, name])], value => editor.edit(one => setText(one, "pose", value)), "step pose")),
     textField("Move to", typeof step.to === "string" ? step.to : "", { key: "step to", list: "animation-points", hint: "points.target", done: text => editor.edit(one => setText(one, "to", text)) }),
     labelled("Despawn", select(step.despawn ?? "", [["", "None"], ...editor.spawned.map(name => [name, name])], value => editor.edit(one => setText(one, "despawn", value)), "step despawn")),
     spawnRows(editor),
@@ -213,6 +220,7 @@ function partBox(editor, { path, part, joints }) {
   const words = editor.wordsFor(editor.joint);
   const target = step => path.reduce((inner, key) => inner[key], step);
   const others = joints.filter(name => name !== editor.joint);
+  const movement = editor.movementOf(editor.joint);
   const face = part.face;
   const facePoint = typeof face === "string" ? face : Object.keys(face ?? {})[0] ?? "";
   const faceDegrees = typeof face === "object" && face ? face[facePoint] : undefined;
@@ -227,6 +235,7 @@ function partBox(editor, { path, part, joints }) {
   return el("div", { className: "group part" },
     el("p", { className: "path", textContent: path.join(" › ") }),
     others.length ? note(`This also moves ${others.join(", ")}.`) : null,
+    ...axisSliders(editor, path, part, movement),
     ...words.map(({ word }) => textField(word, part[word] === undefined ? "" : String(part[word]), {
       key: `${path.join(" ")} ${word}`, hint: "degrees, or a share such as 40%",
       done: text => editor.edit(one => setAmount(target(one), word, text))
@@ -240,6 +249,34 @@ function partBox(editor, { path, part, joints }) {
     glowRows(editor, path),
     playRows(editor, path),
     button("Remove this part", () => editor.edit(one => removePart(one, path)), { symbol: "trash" }));
+}
+
+function axisSliders(editor, path, part, movement) {
+  const target = step => path.reduce((inner, key) => inner[key], step);
+
+  return ["turn", "move"].flatMap(kind => Object.entries(movement?.[kind] ?? {}).map(([name, range]) => {
+    const axis = AXIS_NAMES.indexOf(name);
+    const [low, high] = range === "free" ? FREE[kind] : [Math.min(range[0], 0), Math.max(range[1], 0)];
+    const given = part[kind]?.[axis] ?? 0;
+    const shown = typeof given === "number" ? given : shareValue(given, low, high);
+    const box = el("input", { type: "text", value: given === 0 ? "" : String(given), placeholder: "0", title: "Degrees or units, or a share such as 100%", data: { key: `${path.join(" ")} ${kind} ${name}` } });
+    const slider = el("input", { type: "range", min: low, max: high, step: kind === "turn" ? 1 : 0.1, value: shown, data: { key: `${path.join(" ")} ${kind} ${name} slider` } });
+
+    slider.addEventListener("input", () => {
+      box.value = slider.value;
+      editor.liveEdit(one => setAxis(target(one), kind, axis, slider.value));
+    });
+    slider.addEventListener("change", () => editor.doneEdit());
+    box.addEventListener("change", () => editor.edit(one => setAxis(target(one), kind, axis, box.value)));
+
+    return el("label", { className: "field" }, el("span", { textContent: AXIS_LABELS[`${kind} ${name}`] }), el("div", { className: "axis" }, slider, box));
+  }));
+}
+
+function shareValue(text, low, high) {
+  const share = Number(String(text).replace("%", "")) / 100;
+
+  return Number.isFinite(share) ? share * (share >= 0 ? high : -low) : 0;
 }
 
 function jsonBox(editor) {

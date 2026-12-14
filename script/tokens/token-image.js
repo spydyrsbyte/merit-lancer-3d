@@ -12,11 +12,13 @@
     zoom        how much larger than just fitting inside of the ring
 
   The mech stands in the pose of its shape. It is drawn by the renderer which draws the
-  mechs on the canvas, so it costs no other WebGL canvas.
+  mechs on the canvas, so it costs no other WebGL canvas. So are still pictures of a
+  shape, as for the tiles of the Mech Designer: a browser only allows a few canvases.
 */
 
 import { Camera, Figure } from "../../engine/shape-core/src/index.js";
 import { sharedRenderer } from "../canvas/token-picture.js";
+import { graphics } from "../graphics.js";
 
 export const RINGS = ["plain", "double", "notched", "segmented", "bevel", "none"];
 export const USUAL = { ring: "plain", color: "#c8d0d8", background: "", heading: 150, tilt: 40, zoom: 1 };
@@ -60,6 +62,30 @@ export function drawToken(shape, image, size = SIZE, into = null) {
   return canvas;
 }
 
+export async function stillBytes(shape, size, { heading = 150, tilt = 40 } = {}) {
+  const { canvas, renderer } = sharedRenderer();
+  const figure = new Figure(shape);
+  const camera = new Camera(heading, tilt);
+  const copy = Object.assign(document.createElement("canvas"), { width: size, height: size });
+
+  figure.land();
+  camera.fit(figure.bounds);
+
+  if (canvas.width !== size || canvas.height !== size) Object.assign(canvas, { width: size, height: size });
+
+  renderer.quality = graphics.quality;
+  renderer.clear();
+  renderer.draw(figure, camera);
+  copy.getContext("2d").drawImage(canvas, 0, 0);
+  renderer.stock.dropFigure(figure);
+
+  for (const piece of figure.pieces) renderer.stock.dropMesh(piece.mesh);
+
+  const blob = await new Promise(done => copy.toBlob(done, "image/png"));
+
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
 export async function tokenBytes(shape, image, size = SIZE) {
   const canvas = drawToken(shape, image, size);
   const blob = await new Promise(done => canvas.toBlob(done, "image/png"));
@@ -81,8 +107,10 @@ function mechPicture(shape, { heading, tilt, zoom }, size, inner) {
 
   if (canvas.width !== size || canvas.height !== size) Object.assign(canvas, { width: size, height: size });
 
+  renderer.quality = graphics.quality;
   renderer.clear();
   renderer.draw(figure, camera);
+  renderer.stock.dropFigure(figure);
 
   return canvas;
 }

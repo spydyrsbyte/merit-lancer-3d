@@ -13,6 +13,9 @@
 
   One token width is 100 units of a shape, times the size of the token.
 
+  An assembly is baked once it is shown (see graphics.js), and its tokens then take
+  the baked meshes.
+
   While the Mech Designer has changes which are not saved, the tokens of its mech show
   them, for this user only: a preview takes the place of the assembly.
 */
@@ -20,6 +23,7 @@
 import { ensureItems } from "../items/ensure.js";
 import { ID, kindOf, setting } from "../module.js";
 import { Assembly, mechItemOf, responsible } from "../mechs/assembly.js";
+import { graphics } from "../graphics.js";
 import { quality } from "../settings.js";
 import { keepPicture } from "../tokens/token-file.js";
 import { isMechToken } from "../tokens/token-type.js";
@@ -163,9 +167,21 @@ class TokenMechs {
 
   #assembly(actor) {
     if (this.#previews.has(actor)) return Promise.resolve(this.#previews.get(actor));
-    if (!this.#assemblies.has(actor)) this.#assemblies.set(actor, Assembly.of(actor));
+    if (!this.#assemblies.has(actor)) this.#assemblies.set(actor, Assembly.of(actor).then(assembly => this.#bake(assembly)));
 
     return this.#assemblies.get(actor);
+  }
+
+  #bake(assembly) {
+    if (!assembly) return assembly;
+
+    graphics.bake(assembly.library, assembly.shape).then(isBaked => {
+      if (!isBaked) return;
+
+      for (const picture of this.#pictures.values()) if (picture.assembly === assembly) picture.renew();
+    });
+
+    return assembly;
   }
 
   #tokenChanged(document, changes) {

@@ -33,7 +33,9 @@ export class Heading {
     if (given.major > known.major) throw new Error(`version ${given.major} is newer than this program`);
 
     this.#known = known;
-    this.version = given.major < known.major ? { ...known } : { ...given };
+    const older = given.major < known.major || given.major === known.major && given.minor < known.minor;
+
+    this.version = older ? { ...known } : { ...given };
 
     this.format = readFormat(json.format);
     this.id = text(json.id, "") || uuid();

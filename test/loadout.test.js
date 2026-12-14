@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { Library, Shelf } from "../engine/shape-core/src/index.js";
+import { Figure, Library, Material, Shelf } from "../engine/shape-core/src/index.js";
 import { EVEREST, STAND_INS } from "../script/items/catalog.js";
 import { idOf, Loadout } from "../script/mechs/loadout.js";
 
@@ -75,4 +75,65 @@ test("ids come from the actor, so they are the same every time", () => {
   for (const key of ["Actor.x", "Actor.test/frame", "Actor.test/loadout", "A/frame"]) {
     assert.match(idOf(key), /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   }
+});
+
+test("equipped library markings inherit the full customized frame material", async () => {
+  const shelf = new Shelf();
+  const library = new Library([shelf, folder]);
+  const materials = { mark: { name: "Markings", colors: ["#00ff00"], pattern: "hex", glow: 1, size: 37 } };
+  const frame = { ...await folder.read(EVEREST), id: "painted-frame", materials };
+  let weapon;
+
+  for (const entry of index.filter(entry => entry.type === "weapon")) {
+    const shape = await folder.read(entry.id);
+
+    if (shape.materials?.mark) {
+      weapon = entry;
+      break;
+    }
+  }
+
+  assert.ok(weapon, "the converted library has a weapon with markings");
+  shelf.put(frame);
+
+  const made = await new Loadout(library).shape("Actor.paint", "Paint test", { csgid: frame.id }, [{ item: "gun", csgid: weapon.id, kind: "weapon", size: weapon.sizes?.[0] ?? "Main", weapon: weapon.weapon ?? "Rifle" }]);
+
+  shelf.put(JSON.parse(JSON.stringify(made)));
+
+  const shape = await library.load(made.id);
+  const figure = new Figure(shape);
+  const gear = shape.parts.find(part => part.use === weapon.id);
+  const pieces = figure.pieces.filter(piece => piece.path.includes(gear.id));
+
+  assert.deepEqual(shape.materials, materials);
+  assert.ok(pieces.some(piece => piece.mesh.slots.some(slot => piece.materialOf(slot) === "mark")));
+
+  for (const piece of pieces) {
+    for (const slot of piece.mesh.slots) {
+      const material = piece.materialOf(slot);
+
+      if (material === "mark") assert.deepEqual(figure.material(material), new Material(materials.mark));
+    }
+  }
+});
+
+test("spray paint goes on the placement of what carries it, and only on the shape it was sprayed on", async () => {
+  const stroke = id => ({ id, on: "", brush: "round", color: "primary", size: 2, points: [[0, 0, 0, 1]] });
+  const shelf = new Shelf();
+  const library = new Library([shelf, folder]);
+  const loadout = new Loadout(library);
+  const mech = { csgid: EVEREST, spray: { shape: EVEREST, strokes: [stroke("on frame")] } };
+  const made = await loadout.shape("Actor.test", "Test", mech, [
+    { item: "a", csgid: rifle.id, kind: "weapon", size: "Main", weapon: "Rifle", at: "", spray: { shape: rifle.id, strokes: [stroke("on rifle")] } },
+    { item: "b", csgid: system.id, kind: "system", size: "", weapon: "", at: "", spray: { shape: rifle.id, strokes: [stroke("on another design")] } }
+  ]);
+
+  shelf.put(JSON.parse(JSON.stringify(made)));
+
+  const shape = await library.load(made.id);
+  const rifleAt = loadout.mounts.find(({ item }) => item === "a").placement;
+
+  assert.deepEqual(made.spray.map(({ id, on }) => ({ id, on })), [{ id: "on frame", on: loadout.framePlacement }, { id: "on rifle", on: rifleAt }]);
+  assert.deepEqual(shape.skeleton.astray, []);
+  assert.equal(shape.skeleton.spray.length, 2);
 });

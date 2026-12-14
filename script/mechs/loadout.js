@@ -17,6 +17,10 @@
   How gear sits is its place, as the Mech Designer sets it: its size, how it is turned,
   tilted and rolled on its mount, whether it is flipped, and which colors of the mech its
   own colors are. Gear which is taken off is not on the mech.
+
+  The spray paint of the mech and of each piece of gear becomes the spray of the
+  loadout, on the placement of what carries it (see items/types.js), so it moves with
+  the gear to whichever mount it is on.
 */
 
 import { applyInsignia } from "./decals.js";
@@ -37,10 +41,12 @@ export class Loadout {
   #library;
   #taken = new Set();
   #sockets = [];
+  #spray = [];
 
   constructor(library) {
     this.notes = [];
     this.mounts = [];
+    this.framePlacement = "";
 
     this.#library = library;
   }
@@ -53,6 +59,9 @@ export class Loadout {
     this.#sockets = frame.skeleton.sockets;
 
     const placements = [{ id: idOf(key, "frame"), use: frame.id, name: frame.name }];
+
+    this.framePlacement = placements[0].id;
+    this.#spray = strokesOn(this.framePlacement, mech);
     const ordered = [...gear].sort(bySize);
 
     for (const one of ordered.filter(gear => !gear.place?.off)) {
@@ -61,7 +70,7 @@ export class Loadout {
       if (placement) placements.push(placement);
     }
 
-    return Shape.create({ id: idOf(key, "loadout"), name, format: frame.format, shapes: placements, animations: { ...frame.animations } });
+    return Shape.create({ id: idOf(key, "loadout"), name, format: frame.format, shapes: placements, materials: structuredClone(frame.materials), spray: this.#spray, animations: { ...frame.animations } });
   }
 
   async #place(key, gear) {
@@ -79,6 +88,7 @@ export class Loadout {
 
     this.#taken.add(open);
     this.mounts.push({ item: gear.item, at: open.name, placement: placement.id });
+    this.#spray.push(...strokesOn(placement.id, gear));
 
     return { ...placement, ...fitOf(gear, shape) };
   }
@@ -100,6 +110,12 @@ export class Loadout {
 
     return ranked.sort((a, b) => a.rank - b.rank)[0]?.open ?? null;
   }
+}
+
+function strokesOn(placement, { csgid, spray }) {
+  if (!spray?.strokes?.length || spray.shape !== csgid) return [];
+
+  return spray.strokes.map(stroke => ({ ...stroke, on: stroke.on ? `${placement}/${stroke.on}` : placement }));
 }
 
 function fitOf(gear, shape) {

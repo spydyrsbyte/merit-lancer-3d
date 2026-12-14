@@ -13,10 +13,18 @@
   Its name is for people. Its keywords are added to those of the shape.
 
   Paint swaps materials of the placed shape for ones of the shape it is in. A
-  material which the placed shape brought itself becomes "id:name", so it is not
-  mistaken for one with the same name somewhere else.
+  material with the same name in the containing shape inherits that whole material.
+  Otherwise a material which the placed shape brought itself becomes "id:name",
+  keeping its definition until an outer containing shape supplies that name.
 
   Grain is how its pattern lies: turned by an angle, zoomed, and mirrored.
+
+  Edge is how rounded the edges of what it places are, in units, instead of what
+  their materials say. Null leaves it to the materials. Only built-in shapes are
+  rounded here, at the size they are placed; a shape someone built is rounded when
+  it is baked (see solid/rounding.js). The material is the one the shape it is in
+  gives it, as the shape itself says; what a figure paints over it later does not
+  change its edges, as those are part of the mesh.
 
   The lump is the placed shape as a mesh of its own, at its full size. A box on a joint
   needs one, since its pattern would be stretched if a box of 1 x 1 x 1 were drawn
@@ -27,7 +35,8 @@ import { uuid } from "../file/uuid.js";
 import { number, path, record, text, vector, words } from "../input/clean.js";
 import { MeshBuilder } from "../mesh/builder.js";
 import { Mesh } from "../mesh/mesh.js";
-import { isStandard } from "../paint/material.js";
+import { isStandard, LARGEST_EDGE, Material, standard } from "../paint/material.js";
+import { rounded, STEPS } from "../solid/rounding.js";
 import { BUILTINS, PLACEHOLDER } from "../solid/builtin.js";
 import { Transform } from "../space/transform.js";
 import { Turn } from "../space/turn.js";
@@ -37,7 +46,11 @@ const SAME = [1, 1, 1];
 const SMALLEST = 0.01;
 
 export class Placement {
-  constructor(json) {
+  #container;
+
+  constructor(json, container = null) {
+    this.#container = container;
+
     const grain = record(json.grain);
 
     this.id = text(json.id, "") || uuid();
@@ -59,6 +72,7 @@ export class Placement {
 
     this.paint = { ...record(json.paint) };
     this.grain = { angle: number(grain.angle, 0), zoom: number(grain.zoom, 1, 0.01), mirror: grain.mirror === true };
+    this.edge = number(json.edge, null, 0, LARGEST_EDGE);
 
     this.shape = BUILTINS.get(this.use) ?? PLACEHOLDER;
   }
@@ -92,11 +106,33 @@ export class Placement {
     return Transform.sized([flip ? -x : x, y, z]);
   }
 
+  get rounding() {
+    if (!this.shape.builtin) return 0;
+    if (this.edge !== null) return this.edge;
+
+    const name = this.materialOf("primary");
+    const json = this.#container?.materials?.[name];
+
+    return (isStandard(name) ? standard(name, json) : new Material(json)).edge;
+  }
+
+  get isRounded() {
+    return this.rounding > 0 && this.#steps > 0;
+  }
+
   solids(transform) {
-    return this.shape.solids?.map(solid => solid.moved(transform, this.adopt(solid.surface, transform))) ?? null;
+    const solids = this.shape.solids?.map(solid => solid.moved(transform, this.adopt(solid.surface, transform))) ?? null;
+
+    return solids && this.#round(solids);
   }
 
   lump(transform) {
+    if (this.isRounded) {
+      const placed = this.shape.solids.map(solid => solid.moved(transform, solid.surface.placed(transform, this.#pattern(solid.surface, transform))));
+
+      return Mesh.fromSolids(this.#round(placed));
+    }
+
     const builder = new MeshBuilder();
 
     builder.addMesh(this.shape.mesh, transform, surface => surface.placed(transform, this.#pattern(surface, transform)));
@@ -108,6 +144,10 @@ export class Placement {
     const { shape } = this;
 
     if (Object.hasOwn(this.paint, slot)) return this.paint[slot];
+
+    const name = slot.slice(slot.lastIndexOf(":") + 1);
+
+    if (Object.hasOwn(this.#container?.materials ?? {}, name)) return name;
     if (isStandard(slot) || !Object.hasOwn(shape.materials, slot)) return slot;
 
     return `${shape.id}:${slot}`;
@@ -134,8 +174,19 @@ export class Placement {
     if (this.hidden) json.hidden = true;
     if (Object.keys(paint).length) json.paint = paint;
     if (grain.angle || grain.mirror || grain.zoom !== 1) json.grain = grain;
+    if (this.edge !== null) json.edge = this.edge;
 
     return json;
+  }
+
+  get #steps() {
+    return STEPS[this.#container?.edges] ?? 0;
+  }
+
+  #round(solids) {
+    if (!this.isRounded) return solids;
+
+    return solids.map(solid => rounded(solid, this.rounding, this.#steps));
   }
 
   #pattern(surface, transform) {

@@ -9,13 +9,14 @@
                animation went at its usual speed
     joints     one lane for each joint of the shape, where a step moves it
 
-  Clicking the ruler or an empty lane sets the time. Clicking a diamond chooses its step,
+  Clicking the name of a joint's lane chooses that joint. Clicking the ruler or an empty
+  lane sets the time. Clicking a diamond chooses its step,
   and the joint of its lane, and dragging it moves the whole step to another slice.
 
   What the editor gives it:
     length, time, steps, chosen (the index of a step), joint, joints (names)
     touches(step)          the names of the joints a step moves
-    setTime(slice), choose(index, joint), moveStep(index, slice, isDone)
+    setTime(slice), choose(index, joint), chooseJoint(name), moveStep(index, slice, isDone)
 */
 
 import { el } from "./ui.js";
@@ -39,7 +40,7 @@ export function timelinePanel(editor) {
     el("div", { className: "row ruler" }, el("span", { className: "label", textContent: `Slice ${Math.round(time * DIGITS) / DIGITS} of ${length}` }),
       el("div", { className: "lane", data: { lane: "ruler" } }, ...ticks(length, share), el("span", { className: "head", attributes: { style: `left: ${share(time)}` } }))),
     ...lanes.map(({ name, keys }) => el("div", { className: `row${name === editor.joint ? " current" : ""}` },
-      el("span", { className: "label", textContent: name, title: name }),
+      el("span", { className: `label${editor.joints.includes(name) ? " joint" : ""}`, textContent: name, title: name, on: { click: () => editor.joints.includes(name) && editor.chooseJoint(name) } }),
       el("div", { className: "lane", data: { lane: name } },
         el("span", { className: "head", attributes: { style: `left: ${share(time)}` } }),
         ...keys.map(key => el("span", {

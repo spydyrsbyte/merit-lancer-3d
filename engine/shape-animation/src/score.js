@@ -6,7 +6,11 @@
   for those "on" one. Each has a score of its own, and their bends add up.
 
   An amount can be a share of how far the joint can go that way, such as "40%". So the
-  same animation bends a stiff joint a little and a loose one a lot. On a joint which
+  same animation bends a stiff joint a little and a loose one a lot.
+
+  A joint can also be given turn and move as a pose has them, [x, y, z], for any joint,
+  also one the rules have no words for. Those are as they are on both sides, as in a
+  pose, and can be shares too: "100%" is as far as it goes that way. On a joint which
   turns freely, it is a share of a full turn, and on one which moves freely, nothing.
 
   A step which goes to a pose puts each joint of the pose there. Unless the pose is
@@ -26,7 +30,7 @@ import { Glow } from "../../shape-core/src/index.js";
 import { Cast } from "./cast.js";
 import { Track } from "./track.js";
 
-const ACTIONS = ["at", "on", "play", "glow", "mark", "to", "face", "reach", "size", "spawn", "despawn", "pose"];
+const ACTIONS = ["at", "on", "play", "glow", "mark", "to", "face", "reach", "size", "spawn", "despawn", "pose", "turn", "move"];
 const AXES = [0, 1, 2];
 const STILL = [0, 0, 0];
 const SHARE = /^(-?\d+(?:\.\d+)?)%$/;
@@ -99,6 +103,8 @@ export class Score {
 
     if (part.play) this.#play(part.play, at, pieces);
 
+    for (const kind of KINDS) if (Array.isArray(part[kind]) && pieces) this.#bendAxes(kind, part[kind], at, pieces);
+
     for (const [key, value] of Object.entries(part)) {
       if (ACTIONS.includes(key)) continue;
 
@@ -151,6 +157,21 @@ export class Score {
       const value = typeof amount === "number" ? amount * sign * side : shareOf(amount, piece.movement, kind, axis, sign * side);
 
       this.#track(piece.name, kind, axis).add(this.#when(at), value);
+    }
+  }
+
+  #bendAxes(kind, amounts, at, pieces) {
+    for (const piece of pieces) {
+      for (const axis of AXES) {
+        const amount = amounts[axis];
+
+        if (amount === undefined || amount === null || amount === "") continue;
+        if (!isAmount(amount)) continue;
+
+        const value = typeof amount === "number" ? amount : rawShare(amount, piece.movement, kind, axis);
+
+        this.#track(piece.name, kind, axis).add(this.#when(at), value);
+      }
     }
   }
 
@@ -270,6 +291,14 @@ export class Score {
   }
 
   *#touched(part, pieces) {
+    for (const kind of KINDS) {
+      if (!Array.isArray(part[kind])) continue;
+
+      for (const piece of pieces ?? []) {
+        for (const axis of AXES) if (isAmount(part[kind][axis])) yield [piece.name, kind, axis];
+      }
+    }
+
     for (const [key, value] of Object.entries(part)) {
       if (ACTIONS.includes(key)) continue;
 
@@ -313,6 +342,16 @@ function shareOf(amount, movement, kind, axis, way) {
   if (!range) return 0;
 
   return share * (way > 0 ? Math.max(range[1], 0) : Math.min(range[0], 0));
+}
+
+function rawShare(amount, movement, kind, axis) {
+  const share = Number(SHARE.exec(amount)[1]) / 100;
+  const range = movement?.[kind]?.[AXIS_NAMES[axis]];
+
+  if (range === "free") return kind === "turn" ? share * FULL_TURN : 0;
+  if (!range) return 0;
+
+  return Math.abs(share) * (share >= 0 ? Math.max(range[1], 0) : Math.min(range[0], 0));
 }
 
 function newTravel() {

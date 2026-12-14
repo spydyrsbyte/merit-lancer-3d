@@ -37,33 +37,45 @@ async function bringInStep(actor) {
   const wanted = gearOf(actor);
   const extra = gearItemsOf(actor).filter(item => !item.getFlag(ID, "byHand"));
   const missing = [];
+  const linked = [];
 
   for (const gear of wanted) {
-    const index = extra.findIndex(item => item.system.mechdata.id === gear.lid && item.type === typeOf(gear.kind));
+    const exact = gear.source ? extra.findIndex(item => item.getFlag(ID, "sourceItem") === gear.source && item.type === typeOf(gear.kind)) : -1;
+    const index = exact >= 0 ? exact : extra.findIndex(item => !item.getFlag(ID, "sourceItem") && item.system.mechdata.id === gear.lid && item.type === typeOf(gear.kind));
 
-    if (index >= 0) extra.splice(index, 1);
+    if (index >= 0) {
+      const item = extra.splice(index, 1)[0];
+
+      const changes = {};
+
+      if (gear.source && !item.getFlag(ID, "sourceItem")) changes[`flags.${ID}.sourceItem`] = gear.source;
+      if (item.system.mechdata.id !== gear.lid) changes["system.mechdata.id"] = gear.lid;
+      if (Object.keys(changes).length) linked.push({ _id: item.id, ...changes });
+    }
     else missing.push(gear);
   }
 
-  const created = await Promise.all(missing.map(gear => itemFor(gear.lid, gear.kind, gear.name)));
+  const created = await Promise.all(missing.map(gear => itemFor(gear.lid, gear.kind, gear.name, gear.source)));
   const isOtherFrame = mech && mech.system.mechdata.id !== lid;
 
   if (!mech || isOtherFrame) created.unshift(await itemFor(lid, "mech", frame?.name ?? actor.name));
 
-  const removed = [...extra.map(item => item.id), ...isOtherFrame ? [mech.id] : []];
+  const removed = [...extra.filter(item => !actor.items.get(item.getFlag(ID, "sourceItem"))).map(item => item.id), ...isOtherFrame ? [mech.id] : []];
 
   if (removed.length) await actor.deleteEmbeddedDocuments("Item", removed, { [ID]: { automatic: true } });
   if (created.length) await actor.createEmbeddedDocuments("Item", created, { [ID]: { automatic: true } });
+  if (linked.length) await actor.updateEmbeddedDocuments("Item", linked, { [ID]: { automatic: true } });
 
-  return removed.length > 0 || created.length > 0;
+  return removed.length > 0 || created.length > 0 || linked.length > 0;
 }
 
-async function itemFor(lid, kind, name) {
+async function itemFor(lid, kind, name, source = "") {
   const { name: found, csgid, cid } = await firstFor(lid, kind);
 
   return {
     name: name || found || kind,
     type: typeOf(kind),
-    system: { mechdata: { id: lid, cid, csgid }, customization: {} }
+    system: { mechdata: { id: lid, cid, csgid }, customization: {} },
+    ...source ? { flags: { [ID]: { sourceItem: source } } } : {}
   };
 }

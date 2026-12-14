@@ -19,7 +19,7 @@ const SEGMENTS = 24;
 const CIRCLE = Math.PI * 2;
 const TOUCHING = 1e-9;
 
-const NO_SKELETON = { decals: [], body: [], cuts: [], limbs: [], sockets: [], lost: [], idle: [], places: new Map() };
+const NO_SKELETON = { decals: [], spray: [], astray: [], body: [], cuts: [], limbs: [], sockets: [], lost: [], idle: [], places: new Map() };
 
 class Builtin {
   #solids;
@@ -37,6 +37,7 @@ class Builtin {
     this.sockets = [];
     this.plugs = [];
     this.decals = [];
+    this.spray = [];
     this.materials = {};
     this.pose = "";
     this.poses = {};

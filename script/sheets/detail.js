@@ -15,7 +15,7 @@
   bend at their joints.
 */
 
-import { Library, portrait, STANDARD_NAMES, standard } from "../../engine/shape-core/src/index.js";
+import { Library, STANDARD_NAMES, standard } from "../../engine/shape-core/src/index.js";
 import { choicesFor } from "../items/catalog.js";
 import { customize, itemsAround, paintOf, shapeJsonOf } from "../items/customize.js";
 import { Finder } from "../items/finder.js";
@@ -24,6 +24,7 @@ import { freeSockets } from "../mechs/loadout.js";
 import { gearItemsOf, mechItemOf } from "../mechs/assembly.js";
 import { ID, kindOf, say } from "../module.js";
 import { readPicture } from "../tokens/token-file.js";
+import { stillBytes } from "../tokens/token-image.js";
 import { tokenMechs } from "../canvas/token-mechs.js";
 import { action, choice, el, row } from "./dom.js";
 import { replaceShapes } from "./workshop-host.js";
@@ -70,7 +71,7 @@ async function shownShape(item, assembly) {
 async function previewOf(shape) {
   if (!shape) return el("p", { className: "hint", textContent: say("Detail.NoShape") });
 
-  const bytes = await portrait(shape, PREVIEW).catch(() => null);
+  const bytes = await stillBytes(shape, PREVIEW).catch(() => null);
 
   if (!bytes) return el("p", { className: "hint", textContent: say("Detail.NoShape") });
 

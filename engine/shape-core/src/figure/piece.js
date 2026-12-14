@@ -6,6 +6,9 @@
   its fitting. The bend is in between, so a stretched piece bends without being slanted.
   It starts at its rest, and a pose is added to that.
 
+  Its mesh is that of its shape when first asked for; renew asks again, for when
+  the shape has taken another, such as one which was baked since.
+
   A bend means the same on both sides of a flipped limb: "20 outward" in a pose is
   turned around for what is inside of a flip.
 */
@@ -57,6 +60,10 @@ export class Piece {
     this.#mesh ??= this.#lump ? this.#lump() : this.shape.mesh;
 
     return this.#mesh;
+  }
+
+  renew() {
+    this.#mesh = null;
   }
 
   get path() {

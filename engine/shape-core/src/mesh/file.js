@@ -3,11 +3,17 @@
 
     4 bytes   "MESH"
     4 bytes   the length of the header
-    header    JSON: format, stamp, counts and surfaces, padded with spaces
+    header    JSON: format, stamp, counts, surfaces, the size of its atlas
+              and how it was baked, padded with spaces
     floats    positions
     ints      indices
+    floats    spots, where each corner is in the atlas, if it has one
     shorts    normals, where 32767 is 1
     shorts    owners
+    bytes     light, how much reaches each corner, if it was baked
+    bytes     maps, four bytes for each dot of the atlas, if it was baked
+
+  Format 1 had no atlas and nothing baked, and is still read.
 
   The header is padded, and the blocks go from the largest numbers to the
   smallest, because numbers have to start at a multiple of their own size.
@@ -17,7 +23,8 @@
 import { Surface } from "./surface.js";
 
 const MAGIC = 0x4853454d;
-const FORMAT = 1;
+const FORMAT = 2;
+const KNOWN = [1, 2];
 const START = 8;
 const FULL = 32767;
 const SPACE = 32;
@@ -29,9 +36,12 @@ export function encode(mesh) {
     header,
     mesh.positions,
     mesh.indices,
+    mesh.spots,
     Int16Array.from(mesh.normals, n => Math.round(n * FULL)),
-    mesh.owners
-  ];
+    mesh.owners,
+    mesh.light,
+    mesh.maps
+  ].filter(Boolean);
 
   const size = blocks.reduce((sum, block) => sum + block.byteLength, START);
   const bytes = new Uint8Array(size);
@@ -59,7 +69,7 @@ export function decode(bytes) {
 
   const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, START, length)));
 
-  if (header.format !== FORMAT) throw new Error(`Mesh format ${header.format} is not known`);
+  if (!KNOWN.includes(header.format)) throw new Error(`Mesh format ${header.format} is not known`);
 
   let offset = START + length;
 
@@ -71,13 +81,17 @@ export function decode(bytes) {
     return block;
   };
 
+  const atlas = header.atlas ?? 0;
   const positions = take(Float32Array, header.corners * 3);
   const indices = take(Uint32Array, header.indices);
+  const spots = atlas ? take(Float32Array, header.corners * 2) : null;
   const normals = Float32Array.from(take(Int16Array, header.corners * 3), n => n / FULL);
   const owners = take(Uint16Array, header.corners);
+  const light = header.baked ? take(Uint8Array, header.corners) : null;
+  const maps = header.baked && atlas ? take(Uint8Array, atlas * atlas * 4) : null;
   const surfaces = header.surfaces.map(Surface.fromJSON);
 
-  return { positions, normals, owners, indices, surfaces, stamp: header.stamp };
+  return { positions, normals, owners, indices, surfaces, stamp: header.stamp, spots, atlas, light, maps, baked: header.baked ?? null };
 }
 
 function headerOf(mesh) {
@@ -86,7 +100,9 @@ function headerOf(mesh) {
     stamp: mesh.stamp,
     corners: mesh.corners,
     indices: mesh.indices.length,
-    surfaces: mesh.surfaces
+    surfaces: mesh.surfaces,
+    atlas: mesh.atlas,
+    baked: mesh.baked
   });
 
   const bytes = new TextEncoder().encode(text);

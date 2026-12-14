@@ -38,6 +38,7 @@ function gearItem(item, kind) {
   const profile = item.system?.active_profile ?? item.system?.profiles?.[0];
 
   return {
+    source: item.id,
     lid: item.system?.lid ?? "",
     name: item.name,
     kind,
@@ -64,6 +65,6 @@ function npcWeapons(actor) {
     const type = String(item.system?.weapon_type ?? "");
     const weapon = type.split(" ").at(-1) ?? "";
 
-    return { lid: item.system?.lid ?? "", name: item.name, kind: "weapon", size: MAIN, weapon };
+    return { source: item.id, lid: item.system?.lid ?? "", name: item.name, kind: "weapon", size: MAIN, weapon };
   });
 }

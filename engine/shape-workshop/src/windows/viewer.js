@@ -54,6 +54,14 @@ export class Viewer {
     this.#choices();
   }
 
+  get figure() {
+    return this.#view.figure;
+  }
+
+  set quality(quality) {
+    this.#view.quality = quality;
+  }
+
   show(figure) {
     const isFirst = !this.#view.figure;
     const { draft, session } = this.#workshop;

@@ -120,6 +120,38 @@ export class Files {
     return [note, written(others), movesWritten(moves)].filter(Boolean).join(" ");
   }
 
+  async package(draft) {
+    draft.end();
+    draft.refresh();
+
+    const waiting = [...draft.shape.everything].flatMap(shape => Object.values(shape.animations ?? {}));
+    const animations = new Map();
+
+    for (const id of waiting) {
+      if (animations.has(id)) continue;
+
+      const edited = this.#session.animations.get(id);
+      const found = edited ? edited.json : (await this.#session.library.animation(id)).animation;
+
+      if (!found) throw new Error(`The animation ${id} could not be exported`);
+
+      const json = JSON.parse(JSON.stringify(found));
+
+      animations.set(id, json);
+
+      const scan = value => {
+        if (!value || typeof value !== "object") return;
+        if (typeof value.play === "string" && /^[0-9a-f-]{36}$/i.test(value.play)) waiting.push(value.play);
+
+        for (const child of Object.values(value)) scan(child);
+      };
+
+      scan(json);
+    }
+
+    return Picture.of(draft.shape, json => this.#current(json), [...animations.values()]);
+  }
+
   async #writePicture(draft, path) {
     this.#renew(draft);
 

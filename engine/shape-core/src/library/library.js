@@ -14,6 +14,13 @@
   A shape which is missing, not valid, or would contain itself, becomes a plain
   box, so one bad shape never takes the rest with it. The warnings say why.
 
+  Edges is how finely the shapes it loads round their edges: full, fewer or none,
+  as the quality says (see draw/quality.js), and can be changed while it is open:
+  the meshes are then made again. With a baker, each shape it loads is
+  baked as well (see bake/baker.js), once, and kept on the disk so. Bake does the
+  same for a shape which is loaded already, so a host can draw it at once and bake
+  it behind that.
+
   Animations are found the same way, by id, and kept once. One which cannot be found
   or read is nothing, and the reason is given back with it.
 */
@@ -32,12 +39,26 @@ export class Library {
   #supply;
   #shapes = new Map();
   #animations = new Map();
+  #edges;
+  #baker;
 
-  constructor(sources = [], disk = null) {
+  constructor(sources = [], disk = null, { edges = "full", baker = null } = {}) {
     this.warnings = new Set();
+    this.#edges = edges;
+    this.#baker = baker;
 
     this.#sources = [...sources];
     this.#supply = new Supply(disk, warning => this.#warn(warning));
+  }
+
+  get edges() {
+    return this.#edges;
+  }
+
+  set edges(edges) {
+    this.#edges = edges;
+
+    for (const shape of this.#shapes.values()) shape.edges = edges;
   }
 
   async animation(key) {
@@ -75,7 +96,13 @@ export class Library {
     this.#link(shape, []);
     await this.#supply.prepare(shape);
 
+    if (this.#baker) await this.#supply.bake(shape, this.#baker);
+
     return shape;
+  }
+
+  async bake(shape, baker = this.#baker) {
+    if (baker) await this.#supply.bake(shape, baker);
   }
 
   async open(bytes) {
@@ -96,6 +123,7 @@ export class Library {
     const shape = new Shape(json);
 
     shape.source = NOWHERE;
+    shape.edges = this.#edges;
 
     this.forget(shape.id);
     this.#shapes.set(shape.id, shape);
@@ -144,7 +172,14 @@ export class Library {
     if (this.find(key)) return this.find(key);
     if (!known.length) return null;
 
-    const { json, source } = known.reduce((best, next) => revisionOf(next) > revisionOf(best) ? next : best);
+    let { json, source } = known.reduce((best, next) => revisionOf(next) > revisionOf(best) ? next : best);
+
+    if (json.bundle) {
+      source = Picture.fromJSON(json);
+      this.#sources.push(source);
+      json = await source.read(json.id);
+    }
+
     const shape = this.#make(json, key);
 
     if (!shape) return null;
@@ -157,7 +192,7 @@ export class Library {
 
   #make(json, key) {
     try {
-      return new Shape(json);
+      return Object.assign(new Shape(json), { edges: this.#edges });
     } catch (error) {
       this.#warn(`${json.name ?? key}: ${error.message}`);
 

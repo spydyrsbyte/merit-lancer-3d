@@ -4,35 +4,42 @@
 
     Frame     choose a variant of the actor's LANCER frame.
               What is equipped, painted and marked comes along where it fits.
-    Equip     drag something onto the mech, or click it to put it in its usual place.
-              Drag it off the mech to take it off. Dropped on a part which is on the
-              mech, or on its row, it is used in that part's place: the part keeps its
-              name, its LANCER item and its mount, and looks like what was dropped. The
-              card has the same as "Looks like". The gear on the sheet comes first,
-              each with the parts which stand for it, and any other part can be used.
-              What is on the mech can be chosen, and sized, turned, flipped,
-              straightened, given the mech's colors, or taken off.
+    Equip     select installed equipment and choose a matching visual variant, assign
+              another library design explicitly, or import a portable design. Drag an
+              existing item to a valid mount; an invalid drop leaves it in place.
+              Changes to the LANCER loadout belong on the actor sheet.
     Paint     color schemes, and every color of the mech: its colors and finish, each
               back to the color of the frame. Clicking the mech finds a color.
+    Spray     spray paint, as in the Workshop (see view/sprayer.js of shape-workshop):
+              a drag over the mech sprays it, with a brush, one of its colors or one
+              of its own, a size, a flow and a hardness, or erases. Each drag is one
+              step of undo, and each stroke can be removed. The paint stays with what
+              it was sprayed on, the frame or a piece of gear (see design.js).
     Insignia  for each location of the frame, an emblem, a text or an image. They are
               kept and projected onto the frame as decals.
     Pose      how the mech stands.
 
-  Under it are undo and redo, back to the frame's look (its colors, without insignia;
-  what is equipped stays), whether it is saved, and Save; and two the new module needs:
+  Under it are undo and redo, back to the frame's look (its colors, without insignia
+  or spray paint; what is equipped stays), whether it is saved, and Save; and two the new module needs:
   Update, which makes the meshes anew, and opening a token picture someone shared. Nothing changes until it is
   saved; while it is not, the tokens of the mech show it as it is here, for this user.
 
   It only knows the mech and what is on it. Shapes are for the workshop.
 
+  It draws as the graphics of this machine say (see graphics.js), and bakes the mech
+  behind it, as paint, wear and contact shadows need.
+
   See design.js for what is changed and how it is saved.
 */
 
-import { Decals, DecalPicture, importSvg, isStandard, STANDARD_NAMES, standard } from "../../engine/shape-core/src/index.js";
+import { BRUSHES, Decals, DecalPicture, importSvg, isColor, isStandard, STANDARD_NAMES, standard } from "../../engine/shape-core/src/index.js";
 import { bendable } from "../../engine/shape-workshop/src/view/bender.js";
+import { BUILTIN, Sprayer, UNBAKED } from "../../engine/shape-workshop/src/view/sprayer.js";
 import { View, VIEWS } from "../../engine/shape-workshop/src/view/view.js";
 import { tokenMechs } from "../canvas/token-mechs.js";
+import { graphics } from "../graphics.js";
 import { kindFor, loadIndex } from "../items/catalog.js";
+import { readDesignFile } from "../items/design-files.js";
 import { Finder } from "../items/finder.js";
 import { frameOf, gearOf } from "../lancer/gear.js";
 import { gearItemsOf, mechItemOf } from "../mechs/assembly.js";
@@ -46,7 +53,7 @@ import { cleanInsignia, EMBLEMS, emblemPicture, KINDS, LOCATIONS } from "./insig
 import { drawPortraits } from "./portraits.js";
 import { colorsFor, PATTERN_COLORS, SCHEME_NAMES, SCHEMES } from "./schemes.js";
 
-const TABS = { frame: "fa-robot", equip: "fa-gun", paint: "fa-palette", insignia: "fa-shield-halved", pose: "fa-person-rays" };
+const TABS = { frame: "fa-robot", equip: "fa-gun", paint: "fa-palette", spray: "fa-spray-can", insignia: "fa-shield-halved", pose: "fa-person-rays" };
 const SHOWN_VIEWS = ["angled", "front", "side", "top"];
 const REACH = 60;
 const DRAG = 5;
@@ -54,6 +61,8 @@ const PATTERNS = Object.keys(PATTERN_COLORS);
 const TURNS = ["turn", "tilt", "roll"];
 const LIMITS = { turn: 180, tilt: 90, roll: 180 };
 const MOST = 200;
+const LISTED = 100;
+const PROBLEMS = new Map([[BUILTIN, "Designer.Spray.Builtin"], [UNBAKED, "Designer.Spray.Unbaked"]]);
 
 export class MechDesigner {
   #item;
@@ -61,12 +70,16 @@ export class MechDesigner {
   #design = null;
   #preview = null;
   #view = null;
+  #sprayer = null;
+  #ownColor = "#d03030";
   #tab = "equip";
   #history = [];
   #future = [];
   #pending = null;
   #saved = "";
   #entry = null;
+  #choosing = null;
+  #search = "";
   #decalChoices = [];
   #location = null;
   #painted = null;
@@ -118,8 +131,12 @@ export class MechDesigner {
     this.#view = new View(this.#stage, {
       click: (at, event) => this.#clickMech(at, event),
       grab: (at, event) => this.#grabMech(at, event),
-      draw: () => null
+      hover: at => this.#hover(at),
+      leave: () => this.#hover(null),
+      draw: context => this.#sprayer?.draw(context)
     });
+    this.#view.quality = graphics.quality;
+    this.#sprayer = new Sprayer(this.#view, { done: strokes => this.#sprayed(strokes), changed: () => this.#view?.draw() });
 
     await this.#rebuild();
     this.#view.look(VIEWS.angled ? "angled" : SHOWN_VIEWS[0]);
@@ -189,6 +206,9 @@ export class MechDesigner {
   #chooseTab(tab) {
     this.#endEdit();
     this.#tab = tab;
+    this.#sprayer.isOn = tab === "spray";
+    this.#sprayer.leave();
+    this.#view?.draw();
     this.#render();
   }
 
@@ -196,6 +216,7 @@ export class MechDesigner {
     if (this.#tab === "frame") return this.#frameTab();
     if (this.#tab === "equip") return this.#equipTab();
     if (this.#tab === "paint") return this.#paintTab();
+    if (this.#tab === "spray") return this.#sprayTab();
     if (this.#tab === "insignia") return this.#insigniaTab();
 
     return this.#poseTab();
@@ -259,7 +280,7 @@ export class MechDesigner {
     if (frame.csgid === this.#design.csgid || !this.#frames.some(entry => entry.csgid === frame.csgid && entry.cid === frame.cid)) return;
 
     const before = this.#design.frame;
-    const next = await new Finder([]).read(frame.csgid);
+    const next = await new Finder([mechItemOf(this.#actor)]).prepare().then(finder => finder.read(frame.csgid));
 
     if (!next) return;
 
@@ -289,93 +310,120 @@ export class MechDesigner {
 
   async #loadCatalog() {
     const index = await loadIndex();
+    const own = this.#actor.items.filter(item => kindOf(item) === "mech").map(item => ({
+      name: item.system.customization?.[item.system.mechdata.csgid]?.name ?? index.find(entry => entry.id === item.system.mechdata.csgid)?.name ?? item.name,
+      csgid: item.system.mechdata.csgid, cid: item.uuid, kind: "mech", type: "mech", lids: [item.system.mechdata.id], sizes: [], weapon: "", folder: ""
+    }));
     const world = game.items.filter(item => kindOf(item)).map(item => ({
       name: item.name, csgid: item.system.mechdata.csgid, cid: item.uuid, kind: kindOf(item) === "mech" ? "mech" : "part",
       type: kindOf(item), lids: [item.system.mechdata.id], sizes: [], weapon: "", folder: item.folder?.name ?? ""
     }));
     const listed = index.map(entry => ({ name: entry.name, csgid: entry.id, cid: "", kind: entry.kind, type: entry.type, lids: entry.lids, sizes: entry.sizes ?? [], weapon: entry.weapon ?? "", folder: folderOf(entry) }));
 
-    this.#catalog = [...world, ...listed];
+    this.#catalog = [...own, ...world, ...listed];
   }
 
   #equipTab() {
-    const { preview } = this;
-    const shown = this.#design.shown;
-    const sheet = gearOf(this.#actor).filter(gear => gear.lid);
-    const parts = this.#entries.filter(entry => entry.kind !== "mech");
-    const onMech = new Set(shown.map(one => one.csgid));
-    const linked = new Set();
-
-    const gear = sheet.map(one => {
-      const tiles = parts.filter(entry => entry.lids.includes(one.lid));
-
-      for (const tile of tiles) linked.add(tile.csgid);
-
-      return { ...one, name: one.name || tiles[0]?.name || one.lid, tiles };
-    });
-
-    const others = parts.filter(entry => !linked.has(entry.csgid));
-    const without = gear.filter(one => !one.tiles.length).map(one => one.name);
+    const gear = this.#design.gear;
     const selected = this.#design.find(this.#entry);
-    const mountOf = one => preview?.mounts.find(mount => mount.item === one.key)?.at ?? "";
+    const mountOf = one => this.#preview?.mounts.find(mount => mount.item === one.key)?.at ?? one.at;
 
     return [
-      el("p", { className: "lead", textContent: say(preview?.frame?.skeleton.sockets.length ? "Designer.EquipHint" : "Designer.NoPoints") }),
-      shown.length ? el("h3", { textContent: say("Designer.OnMech") }) : null,
-      shown.length ? el("ul", { className: "rows" }, ...shown.map(one => el("li", {}, el("button", {
+      el("p", { className: "lead", textContent: say("Designer.EquipHint") }),
+      gear.length ? el("h3", { textContent: say("Designer.OnMech") }) : el("p", { className: "hint", textContent: say("Designer.NoEquipment") }),
+      el("ul", { className: "rows" }, ...gear.map(one => el("li", {}, el("button", {
         type: "button", "aria-pressed": one.key === this.#entry ? "true" : "false", "data-gear": one.key,
         onclick: () => this.#pickEntry(one.key)
-      }, el("span", { textContent: one.name }), el("small", { textContent: plainMount(mountOf(one)) }))))) : null,
-      selected ? this.#entryCard(selected) : null,
-      gear.some(one => one.tiles.length) ? el("h3", { textContent: say("Designer.FromSheet") }) : null,
-      ...gear.filter(one => one.tiles.length).map(one => el("div", { className: "gear" },
-        el("div", { className: "gear-name" }, el("strong", { textContent: one.name }), el("small", { textContent: [one.size, say(`Designer.Kind.${one.kind}`)].filter(Boolean).join(" ") })),
-        el("div", { className: "tiles" }, ...one.tiles.map(tile => this.#partTile(tile, onMech.has(tile.csgid), one.lid))))),
-      without.length ? el("p", { className: "lead", textContent: say("Designer.NoPart", { names: without.join(", ") }) }) : null,
-      ...folderList(others).map(({ path, entries }) => this.#folder(`part:${path}`, path, !path, el("div", { className: "tiles" }, ...entries.map(tile => this.#partTile(tile, onMech.has(tile.csgid), "")))))
+      }, el("span", { textContent: one.name }), el("small", { textContent: plainMount(mountOf(one)) || say("Designer.NoMount") }))))),
+      selected ? this.#entryCard(selected) : null
     ];
   }
 
-  #partTile(tile, isOn, sheetLid) {
-    const sizes = (tile.sizes ?? []).join(", ");
+  #matchingDesigns(one) {
+    const known = new Set();
 
-    return el("div", { className: "tile part", tabIndex: 0, "data-part": tile.csgid, "data-sheet": sheetLid, ...isOn ? { "data-on": "" } : {} },
-      el("img", { alt: "", draggable: false, "data-portrait": tile.csgid }),
-      el("span", { textContent: tile.name }),
-      sizes ? el("small", { textContent: sizes }) : null);
-  }
+    return this.#entries.filter(entry => {
+      if (entry.kind === "mech" || kindFor(entry) !== one.kind || !entry.lids.includes(one.lid) || known.has(entry.csgid)) return false;
 
-  #lookChoice(one) {
-    const own = one.kind;
-    const melee = this.#gearFor({ key: one.key }).weapon === "Melee";
-    const parts = this.#entries.filter(entry => entry.kind !== "mech" && kindFor(entry) === own);
-    const ranked = [...parts.filter(entry => (entry.weapon === "Melee") === melee), ...parts.filter(entry => (entry.weapon === "Melee") !== melee)];
-    const current = ranked.some(entry => entry.csgid === one.csgid) ? [] : [{ value: one.csgid, label: say("Designer.StandIn") }];
-    const options = [...current, ...ranked.map(entry => ({ value: entry.csgid, label: entry.name }))];
+      known.add(entry.csgid);
 
-    return el("label", { className: "field" }, el("span", { textContent: say("Designer.LooksLike") }),
-      el("select", { onchange: event => this.#useLook(one.key, event.target.value) },
-        ...options.map(option => el("option", { value: option.value, textContent: option.label, selected: option.value === one.csgid }))));
-  }
-
-  #useLook(key, csgid) {
-    this.#edit(design => {
-      const one = design.find(key);
-
-      if (one) one.csgid = csgid;
+      return true;
     });
   }
 
-  #gearUnder(event) {
-    const row = document.elementFromPoint(event.clientX, event.clientY)?.closest("[data-gear]");
+  #lookChoice(one) {
+    const matches = this.#matchingDesigns(one);
+    const current = this.#entries.find(entry => entry.csgid === one.csgid);
+    const options = matches.some(entry => entry.csgid === one.csgid) ? matches : [{ csgid: one.csgid, name: one.customization?.[one.csgid]?.name ?? current?.name ?? say("Designer.StandIn") }, ...matches];
 
-    if (row) return row.dataset.gear;
-    if (!this.#isOverMech(event) || !this.#view) return null;
+    return el("label", { className: "field" }, el("span", { textContent: say("Designer.LooksLike") }),
+      el("select", { "data-design-for": one.key, onchange: event => this.#useLook(one.key, event.target.value) },
+        ...options.map(entry => el("option", { value: entry.csgid, textContent: entry.name, selected: entry.csgid === one.csgid }))));
+  }
 
-    const box = this.#stage.getBoundingClientRect();
-    const ratio = this.#view.ratio;
+  #designChoices(one) {
+    const open = this.#choosing === one.key;
+    const text = this.#search.toLowerCase();
+    const known = new Set();
+    const entries = this.#entries.filter(entry => {
+      if (entry.kind === "mech" || known.has(entry.csgid) || !entry.name.toLowerCase().includes(text)) return false;
 
-    return this.#gearAt(this.#view.pick([(event.clientX - box.left) * ratio, (event.clientY - box.top) * ratio]))?.key ?? null;
+      known.add(entry.csgid);
+
+      return true;
+    });
+    const search = el("input", { type: "search", value: this.#search, placeholder: say("Designer.SearchDesigns"), oninput: event => {
+      this.#search = event.target.value;
+      const position = event.target.selectionStart;
+
+      this.#render();
+      const input = this.#panel.querySelector("[data-design-search]");
+
+      input.focus();
+      if (position !== null) input.setSelectionRange(position, position);
+    }, "data-design-search": "" });
+
+    return [
+      !this.#matchingDesigns(one).length ? el("p", { className: "hint", textContent: say("Designer.NoDesign") }) : null,
+      el("div", { className: "buttons" },
+        el("button", { type: "button", "data-choose-design": one.key, onclick: () => { this.#choosing = open ? null : one.key; this.#search = ""; this.#render(); } }, say("Designer.ChooseDesign")),
+        el("button", { type: "button", "data-import-design": one.key, onclick: () => this.#importDesign(one.key) }, say("Designer.ImportDesign"))),
+      ...open ? [search, ...folderList(entries).map(({ path, entries }) => this.#folder(`design:${path}`, path, true,
+        el("div", { className: "tiles" }, ...entries.map(entry => el("button", {
+          type: "button", className: "tile", "data-assign-design": entry.csgid,
+          onclick: () => this.#useLook(one.key, entry.csgid)
+        }, el("img", { alt: "", "data-portrait": entry.csgid }), el("span", { textContent: entry.name }))))))] : []
+    ];
+  }
+
+  #useLook(key, csgid) {
+    const entry = this.#entries.find(entry => entry.csgid === csgid && entry.kind !== "mech");
+
+    if (!entry || !this.#design.find(key)) return;
+
+    const at = this.#preview?.mounts.find(mount => mount.item === key)?.at ?? "";
+
+    this.#choosing = null;
+    this.#edit(design => design.useDesign(key, entry, at));
+  }
+
+  #importDesign(key) {
+    const input = Object.assign(document.createElement("input"), { type: "file", accept: ".png,.json" });
+
+    input.onchange = async () => {
+      if (!input.files[0]) return;
+
+      try {
+        const entry = await readDesignFile(input.files[0]);
+        const at = this.#preview?.mounts.find(mount => mount.item === key)?.at ?? "";
+
+        this.#choosing = null;
+        this.#edit(design => design.useDesign(key, entry, at));
+      } catch (error) {
+        ui.notifications.error(error.message);
+      }
+    };
+    input.click();
   }
 
   #entryCard(one) {
@@ -385,6 +433,7 @@ export class MechDesigner {
     return el("div", { className: "card" },
       el("h4", { textContent: one.name }),
       this.#lookChoice(one),
+      ...this.#designChoices(one),
       el("label", { className: "field" }, el("span", { textContent: say("Designer.Size") }), el("input", { type: "range", min: 0.4, max: 2, step: 0.05, value: place.size ?? 1, "data-field": "size" })),
       ...TURNS.map(turn => el("label", { className: "field" }, el("span", { textContent: say(`Designer.Turn.${turn}`) }),
         el("input", { type: "range", min: -LIMITS[turn], max: LIMITS[turn], step: 5, value: place[turn] ?? 0, "data-field": "turn", "data-turn": turn }))),
@@ -399,8 +448,7 @@ export class MechDesigner {
           const found = design.find(one.key);
 
           found.place = { ...found.place, turn: 0, tilt: 0, roll: 0 };
-        }) }, el("i", { className: "fa-solid fa-arrows-to-dot", inert: true }), ` ${say("Designer.Straighten")}`),
-        el("button", { type: "button", onclick: () => this.#takeOff(one.key) }, el("i", { className: "fa-solid fa-xmark", inert: true }), ` ${say("Designer.TakeOff")}`)));
+        }) }, el("i", { className: "fa-solid fa-arrows-to-dot", inert: true }), ` ${say("Designer.Straighten")}`)));
   }
 
   #slotsOf(one) {
@@ -414,7 +462,7 @@ export class MechDesigner {
 
     return used.map(slot => {
       const chosen = one.place?.paint?.[slot] ?? "";
-      const isShared = isStandard(slot);
+      const isShared = isStandard(slot) || Object.hasOwn(this.#design.frame.materials ?? {}, slot);
       const name = isShared ? this.#materialOf(slot).name : shape.materials[slot]?.name ?? slot;
       const options = [
         { value: "", label: say(isShared ? "Designer.Same" : "Designer.Own", { name }) },
@@ -460,6 +508,91 @@ export class MechDesigner {
       })),
       el("select", { "data-field": "pattern", title: say("Designer.Finish") }, ...PATTERNS.map(pattern => el("option", { value: pattern, textContent: say(`Designer.Pattern.${pattern}`), selected: pattern === material.pattern }))),
       el("button", { type: "button", className: "icon fa-solid fa-rotate-left", title: say("Designer.ResetPaint"), disabled: !canReset, onclick: () => this.#resetPaint(key) }));
+  }
+
+  #sprayTab() {
+    const { brush, problem } = this.#sprayer;
+    const colors = this.#mechMaterials().filter(({ isUsed }) => isUsed);
+    const strokes = this.#design.strokes;
+    const isOwn = isColor(brush.color);
+
+    return [
+      el("p", { className: "lead", textContent: say("Designer.Spray.Hint") }),
+      problem ? el("p", { className: "lead warning", textContent: say(PROBLEMS.get(problem) ?? problem) }) : null,
+      el("h3", { textContent: say("Designer.Spray.Brush") }),
+      el("div", { className: "brushes" }, ...BRUSHES.map(name => el("button", {
+        type: "button", "aria-pressed": name === brush.brush ? "true" : "false", title: say(`Designer.Spray.BrushHint.${name}`),
+        onclick: () => this.#setBrush({ brush: name })
+      }, say(`Designer.Spray.BrushName.${name}`)))),
+      el("h3", { textContent: say("Designer.Color") }),
+      el("div", { className: "spray-colors" },
+        ...colors.map(({ key, material }) => el("button", {
+          type: "button", className: "swatch", title: material.name, "aria-label": material.name, "aria-pressed": key === brush.color ? "true" : "false",
+          style: swatchStyle(material), onclick: () => this.#setBrush({ color: key })
+        })),
+        el("label", { className: `own${isOwn ? " chosen" : ""}`, title: say("Designer.Spray.OwnColor") },
+          el("input", { type: "color", value: isOwn ? brush.color : this.#ownColor, oninput: event => this.#ownColorChanged(event.target.value), onchange: () => this.#render() }),
+          el("span", { textContent: say("Designer.Spray.OwnColor") }))),
+      el("label", { className: "row" }, el("input", { type: "checkbox", checked: brush.erase, onchange: event => this.#setBrush({ erase: event.target.checked }) }), el("span", { textContent: say("Designer.Spray.Erase") })),
+      this.#brushSlider("size", { low: 0.2, high: 30, step: 0.1 }),
+      this.#brushSlider("flow", { low: 0.05, high: 1, step: 0.05 }),
+      this.#brushSlider("hardness", { low: 0, high: 1, step: 0.05 }),
+      el("h3", { textContent: `${say("Designer.Spray.Strokes")} ${strokes.length}` }),
+      strokes.length ? el("ul", { className: "rows strokes" }, ...strokes.slice(-LISTED).reverse().map(one => this.#strokeRow(one))) : el("p", { className: "hint", textContent: say("Designer.Spray.Nothing") }),
+      strokes.length > LISTED ? el("p", { className: "hint", textContent: say("Designer.Spray.Newest", { count: LISTED }) }) : null,
+      el("button", { type: "button", disabled: !strokes.length, onclick: () => this.#removeStrokes(strokes.map(({ stroke }) => stroke.id)) },
+        el("i", { className: "fa-solid fa-trash", inert: true }), ` ${say("Designer.Spray.RemoveAll")}`)
+    ];
+  }
+
+  #brushSlider(name, { low, high, step }) {
+    const label = say(`Designer.Spray.${name}`);
+
+    return el("label", { className: "field", title: say(`Designer.Spray.${name}Hint`) }, el("span", { textContent: label }),
+      el("input", { type: "range", min: low, max: high, step, value: this.#sprayer.brush[name], oninput: event => this.#setBrush({ [name]: Number(event.target.value) }, false) }));
+  }
+
+  #strokeRow({ stroke, owner }) {
+    const where = owner ? this.#design.find(owner)?.name ?? "" : say("Designer.Spray.OnFrame");
+    const what = say(`Designer.Spray.BrushName.${stroke.brush ?? "round"}`);
+    const color = stroke.erase ? "transparent" : isColor(stroke.color) ? stroke.color : this.#preview?.figure.material(stroke.color).colors[0] ?? "#808080";
+
+    return el("li", { className: "stroke" },
+      el("i", { className: "swatch", style: `background: ${color}` }),
+      el("span", { textContent: stroke.erase ? say("Designer.Spray.Erased", { what, where }) : say("Designer.Spray.Sprayed", { what, where }) }),
+      el("button", { type: "button", className: "icon fa-solid fa-trash", title: say("Designer.Spray.Remove"), onclick: () => this.#removeStrokes([stroke.id]) }));
+  }
+
+  #setBrush(changes, again = true) {
+    Object.assign(this.#sprayer.brush, changes);
+
+    if (again) this.#render();
+  }
+
+  #ownColorChanged(color) {
+    this.#ownColor = color;
+    this.#sprayer.brush.color = color;
+  }
+
+  #sprayed(strokes) {
+    const preview = this.#preview;
+
+    if (!preview) return;
+
+    this.#edit(design => design.addStrokes(strokes, preview));
+  }
+
+  #removeStrokes(ids) {
+    this.#edit(design => design.removeStrokes(ids));
+  }
+
+  #hover(at) {
+    if (!this.#sprayer?.isOn) return;
+
+    if (at) this.#sprayer.hover(at);
+    else this.#sprayer.leave();
+
+    this.#view?.draw();
   }
 
   #insigniaTab() {
@@ -591,13 +724,12 @@ export class MechDesigner {
 
   #mechMaterials() {
     const used = this.#usedMaterials();
-    const frameId = this.#design.csgid;
     const own = Object.keys(this.#design.frame.materials ?? {}).filter(key => !isStandard(key));
     const rows = [...STANDARD_NAMES, ...own].map(key => ({
-      key: isStandard(key) ? key : `${frameId}:${key}`,
+      key,
       own: key,
       material: this.#materialOf(key),
-      isUsed: used.has(isStandard(key) ? key : `${frameId}:${key}`)
+      isUsed: used.has(key)
     }));
 
     return rows.map(row => ({ ...row, key: row.own, name: row.material.name }));
@@ -663,20 +795,13 @@ export class MechDesigner {
     this.#edit(design => {
       design.frame.materials = structuredClone(design.base.materials ?? {});
       design.insignia = {};
+      design.removeStrokes(design.strokes.map(({ stroke }) => stroke.id));
     });
   }
 
   #pickEntry(key) {
-    this.#entry = key === this.#entry ? null : key;
+    this.#entry = key;
     this.#render();
-  }
-
-  #takeOff(key) {
-    if (!this.#design.find(key)) return;
-
-    this.#edit(design => design.takeOff(key));
-
-    if (this.#entry === key) this.#entry = null;
   }
 
   #clickMech(at) {
@@ -705,6 +830,7 @@ export class MechDesigner {
   }
 
   #grabMech(at, event) {
+    if (this.#tab === "spray" && this.#view) return this.#sprayer.grab(at, event);
     if (this.#tab !== "equip" || !this.#view) return null;
 
     const one = this.#gearAt(this.#view.pick(at));
@@ -722,17 +848,12 @@ export class MechDesigner {
   }
 
   #pressTile(event) {
-    const tile = event.target.closest("[data-part]");
+    const row = event.target.closest("[data-gear]");
+    const one = row && this.#design?.find(row.dataset.gear);
 
-    if (!tile || event.button !== 0 || this.#tab !== "equip") return;
+    if (!one || event.button !== 0 || this.#tab !== "equip") return;
 
-    event.preventDefault();
-
-    const entry = this.#entries.find(one => one.csgid === tile.dataset.part);
-
-    if (!entry) return;
-
-    this.#beginDrag({ csgid: entry.csgid, name: entry.name, entry, sheet: tile.dataset.sheet, image: tile.querySelector("img")?.src ?? "" }, event, false);
+    this.#beginDrag({ csgid: one.csgid, name: one.name, key: one.key }, event, true);
   }
 
   #beginDrag(what, event, isOnMech) {
@@ -755,9 +876,14 @@ export class MechDesigner {
 
     const gear = this.#gearFor(what);
     const taking = new Set(mountsFor(frame, gear, shape).map(open => open.name));
+    const from = this.#preview.mounts.find(mount => mount.item === what.key)?.at ?? "";
     const ratio = this.#view.ratio;
 
-    drag.points = this.#preview.figure.sockets.filter(socket => taking.has(socket.name)).map(socket => {
+    drag.points = this.#preview.figure.sockets.filter(socket => {
+      const holder = this.#preview.mounts.find(mount => mount.at === socket.name && mount.item !== what.key);
+
+      return taking.has(socket.name) && (!holder || this.#fits(holder.item, from));
+    }).map(socket => {
       const [x, y] = this.#view.project(socket.place.origin);
       const holder = this.#preview.mounts.find(mount => mount.at === socket.name && mount.item !== what.key);
       const holderName = holder ? this.#design.find(holder.item)?.name : "";
@@ -799,54 +925,31 @@ export class MechDesigner {
     for (const point of drag.points) point.dot.classList.toggle("near", point === drag.point);
   }
 
-  #dragEnd(event) {
-    const { what, isMoving, isOnMech, point } = this.#drag;
+  #dragEnd() {
+    const { what, isMoving, point } = this.#drag;
 
     this.#stopDrag();
 
     if (!isMoving) {
-      if (isOnMech) {
-        this.#entry = what.key;
-        this.#render();
-      } else {
-        this.#equip(what, "");
-      }
+      this.#entry = what.key;
+      this.#render();
 
       return;
     }
 
-    if (point) return this.#equip(what, point.name, point.holder);
-
-    const under = what.key ? null : this.#gearUnder(event);
-
-    if (under) {
-      this.#useLook(under, what.csgid);
-      this.#entry = under;
-    } else if (isOnMech && !this.#isOverMech(event)) {
-      this.#takeOff(what.key);
-    }
+    if (point) this.#equip(what, point.name, point.holder);
   }
 
   #equip(what, at, holder = null) {
-    const from = what.key ? this.#preview?.mounts.find(mount => mount.item === what.key)?.at ?? "" : "";
-    const fits = (key, socket) => this.#fits(key, socket);
+    if (!this.#design.find(what.key) || !this.#fits(what.key, at)) return;
+
+    const from = this.#preview?.mounts.find(mount => mount.item === what.key)?.at ?? "";
+
+    if (holder && !this.#fits(holder, from)) return;
 
     this.#edit(design => {
-      let key = what.key;
-
-      if (!key && what.sheet) {
-        const own = design.gear.find(one => !one.removed && !one.byHand && one.lid === what.sheet);
-
-        if (own) {
-          own.csgid = what.csgid;
-          key = own.key;
-        }
-      }
-
-      key ??= design.addPart({ ...what.entry, kind: kindFor(what.entry) }, at);
-
-      design.putOn(key, at, { holder, from, fits });
-      this.#entry = key;
+      design.putOn(what.key, at, { holder, from, fits: (key, socket) => this.#fits(key, socket) });
+      this.#entry = what.key;
     });
   }
 
@@ -940,7 +1043,6 @@ export class MechDesigner {
     else if (isTyping) isHandled = false;
     else if (isCommand && key === "z") event.shiftKey ? this.#redo() : this.#undo();
     else if (isCommand && key === "y") this.#redo();
-    else if ((key === "delete" || key === "backspace") && this.#entry && this.#tab === "equip") this.#takeOff(this.#entry);
     else isHandled = false;
 
     if (isHandled) event.preventDefault();
@@ -1043,7 +1145,20 @@ export class MechDesigner {
       this.#view.fit();
     }
 
+    this.#bake(this.#preview);
     tokenMechs.setPreview(this.#actor, this.isDirty ? { ...this.#preview, actor: this.#actor, mech: mechItemOf(this.#actor), gear: gearItemsOf(this.#actor), isPreview: true, pose } : null);
+  }
+
+  async #bake(preview) {
+    const isBaked = await graphics.bake(preview.library, preview.shape);
+
+    if (!isBaked || preview !== this.#preview || !this.#view) return;
+
+    preview.figure.renew();
+    this.#sprayer.baked();
+    this.#view.draw();
+
+    if (this.#tab === "spray") this.#render();
   }
 
   get preview() {

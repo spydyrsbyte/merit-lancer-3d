@@ -126,7 +126,7 @@ export function colorInput(value, { key, set = nothing, done = nothing }) {
   return el("input", { type: "color", value, data: { key }, on: { input: event => set(event.target.value), change: () => done() } });
 }
 
-export function sliderField(label, value, { low, high, step = 1, set, done = nothing }) {
+export function sliderField(label, value, { low, high, step = 1, set, done = nothing, title = "" }) {
   const both = number => {
     for (const other of [range, box]) if (Number(other.value) !== number) other.value = number;
 
@@ -141,7 +141,7 @@ export function sliderField(label, value, { low, high, step = 1, set, done = not
 
   const box = numberInput(value, { key: `${label} number`, step, set: both, done });
 
-  return el("label", { className: "field row" }, el("span", { textContent: label }), range, box);
+  return el("label", { className: "field row", title }, el("span", { textContent: label }), range, box);
 }
 
 export function list(id, words) {

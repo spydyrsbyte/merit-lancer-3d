@@ -220,6 +220,10 @@ export class AnimationWindow extends Floating {
     return Object.keys(this.#workshop.draft.json.poses ?? {});
   }
 
+  get poseNames() {
+    return Object.entries(this.#workshop.draft.json.poses ?? {}).map(([key, pose]) => [key, pose.name || key]);
+  }
+
   get spawned() {
     const names = this.steps.flatMap(step => [step, ...partsOf(step).map(({ part }) => part)].flatMap(part => Object.keys(part.spawn ?? {})));
 
@@ -244,6 +248,11 @@ export class AnimationWindow extends Floating {
 
     if (joint) this.#joint = joint;
 
+    this.refresh();
+  }
+
+  chooseJoint(name) {
+    this.#joint = name;
     this.refresh();
   }
 
@@ -303,6 +312,28 @@ export class AnimationWindow extends Floating {
       sortSteps(steps);
       this.#step = steps.indexOf(step);
     });
+  }
+
+  movementOf(joint) {
+    return this.#shownFigure().pieces.find(piece => piece.name === joint)?.movement ?? null;
+  }
+
+  liveEdit(action) {
+    const index = this.#step;
+
+    this.draft.live(json => {
+      const steps = timelineOf(json, this.#scope).steps;
+
+      action(steps[index]);
+    });
+
+    this.#showMoment();
+  }
+
+  doneEdit() {
+    this.draft.end();
+    this.refresh();
+    this.#workshop.refresh();
   }
 
   removeStep() {

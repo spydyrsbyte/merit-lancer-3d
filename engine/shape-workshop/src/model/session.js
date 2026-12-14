@@ -62,7 +62,7 @@ export class Session {
   }
 
   async open(bytes, origin = null) {
-    const isPicture = bytes[0] === PNG;
+    const isPicture = bytes[0] === PNG || Boolean(JSON.parse(new TextDecoder().decode(bytes)).bundle);
     const shape = isPicture ? await this.#openPicture(bytes) : await this.#openText(bytes, origin);
     const draft = this.draftOf(shape.id, true);
 

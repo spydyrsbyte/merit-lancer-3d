@@ -12,10 +12,10 @@
 */
 
 import { Disk, Library, Shelf } from "../../engine/shape-core/src/index.js";
-import { entryOf } from "../items/catalog.js";
 import { Finder } from "../items/finder.js";
 import { pack, piecesOf, sameMeshes } from "../items/meshes.js";
 import { gearOf } from "../lancer/gear.js";
+import { equippedItems } from "../items/equipped.js";
 import { ID, kindOf } from "../module.js";
 import { Loadout } from "./loadout.js";
 
@@ -37,7 +37,7 @@ export class Assembly {
 
     if (!mech?.system.mechdata.csgid) return null;
 
-    const gear = gearItemsOf(actor);
+    const gear = equippedItems(actor).map(({ item }) => item);
     const finder = await new Finder([mech, ...gear]).prepare();
     const shelf = new Shelf();
     const library = new Library([shelf, finder], disk);
@@ -94,17 +94,18 @@ export async function describe(actor, items) {
   const described = [];
 
   for (const item of items) {
-    const { id: lid, csgid, at, place } = item.system.mechdata;
+    const { id: lid, csgid, at, place, spray } = item.system.mechdata;
     const index = lancer.findIndex(one => one.lid === lid);
     const known = index >= 0 ? lancer.splice(index, 1)[0] : null;
-    const entry = known ? null : await entryOf(csgid);
+    if (!known) continue;
+
 
     described.push({
-      item: item.id, lid, csgid, at, place,
+      item: item.id, lid, csgid, at, place: { ...place, off: false }, spray,
       kind: kindOf(item),
-      name: item.name,
-      size: known?.size ?? entry?.sizes?.[0] ?? "",
-      weapon: known?.weapon ?? entry?.weapon ?? ""
+      name: known.name || item.name,
+      size: known.size ?? "",
+      weapon: known.weapon ?? ""
     });
   }
 

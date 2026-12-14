@@ -36,10 +36,6 @@
     "idle": { "loop": true },
     "walk": { "loop": true, "follows": "distance", "marks": ["footstep"] },
     "jump": { "marks": ["takeoff"] },
-    "jump": { "marks": ["takeoff"] },
-    "jump": { "marks": ["takeoff"] },
-    "jump": { "marks": ["takeoff"] },
-    "jump": { "marks": ["takeoff"] },
     "attack": { "marks": ["end"] },
     "hit": {},
     "down": {}

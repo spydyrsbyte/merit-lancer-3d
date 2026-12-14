@@ -40,6 +40,11 @@
     spawn    shapes which appear, each with a name that later steps can use
     despawn  the name of one which is gone
     pose     the name of a pose, only in a step
+    turn     how far the joint turns around x, y and z, as a pose has it, such as
+    move     [0, 20, 0], or how far it moves along them. An amount can be a share of
+             how far the joint can go that way, such as "100%". Words are for
+             animations of many shapes; these are for any joint, also one the rules
+             have no words for, such as a slide.
   The points "start", "end" and "me" are always there, and me is whoever does it. A
   point can be inside of another, as "points.me.sword". It is where that was when the
   animation started, and with ":now" where it is after each moment is worked out.
@@ -65,7 +70,7 @@ const NOTHING = "nothing";
 const ALWAYS = ["points.start", "points.end", "points.me"];
 const INSIDE = /^(points\.[^.:]+)(?:\.[^:]+)?(?::now)?$/;
 const TO_POINTS = ["to", "face", "reach"];
-const ACTIONS = ["at", "on", "play", "glow", "mark", "to", "face", "reach", "size", "spawn", "despawn", "pose"];
+const ACTIONS = ["at", "on", "play", "glow", "mark", "to", "face", "reach", "size", "spawn", "despawn", "pose", "turn", "move"];
 const VERSION = { major: 2, minor: 0 };
 const LONGEST = 100000;
 

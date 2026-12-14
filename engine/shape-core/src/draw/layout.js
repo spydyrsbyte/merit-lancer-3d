@@ -7,6 +7,8 @@
     aLocal, aTurn       where it is in the space of its pattern, and that space
     aGrain              the angle and zoom of the pattern, and -1 if mirrored
     aSlot, aSurface     which material of the mesh, and which surface
+    aSpot               where it is in the atlas of its mesh, if it has one
+    aContact            how much light reaches it, as baked; 1 if not baked
 
   Copies:
     aRight, aForward, aUp, aOrigin   the transform of the copy
@@ -17,7 +19,7 @@
 import { Turn } from "../space/turn.js";
 
 const CORNER = [
-  ["aPosition", 3], ["aNormal", 3], ["aLocal", 3], ["aTurn", 4], ["aGrain", 3], ["aSlot", 1], ["aSurface", 1]
+  ["aPosition", 3], ["aNormal", 3], ["aLocal", 3], ["aTurn", 4], ["aGrain", 3], ["aSlot", 1], ["aSurface", 1], ["aSpot", 2], ["aContact", 1]
 ];
 
 const COPY = [
@@ -42,7 +44,9 @@ export function cornerNumbers(mesh) {
       ...surface.turn.numbers,
       surface.angle * Math.PI / 180, surface.zoom, surface.mirrored ? -1 : 1,
       mesh.slots.indexOf(surface.material),
-      owner
+      owner,
+      ...mesh.spots ? mesh.spot(corner) : [0, 0],
+      mesh.light ? mesh.light[corner] / 255 : 1
     ];
 
     numbers.set(values, corner * CORNER_LAYOUT.length);

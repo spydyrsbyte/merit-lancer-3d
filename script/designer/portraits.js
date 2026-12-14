@@ -6,8 +6,9 @@
   An image with the id of a shape as data-portrait gets its picture.
 */
 
-import { Library, portrait } from "../../engine/shape-core/src/index.js";
+import { Library } from "../../engine/shape-core/src/index.js";
 import { Finder } from "../items/finder.js";
+import { stillBytes } from "../tokens/token-image.js";
 
 const SIZE = 160;
 const drawn = new Map();
@@ -60,7 +61,7 @@ async function pictureOf(id) {
   if (drawn.has(id)) return drawn.get(id);
 
   const shape = await new Library([new Finder([])]).load(id).catch(() => null);
-  const bytes = shape ? await portrait(shape, SIZE).catch(() => null) : null;
+  const bytes = shape ? await stillBytes(shape, SIZE).catch(() => null) : null;
   const source = bytes ? URL.createObjectURL(new Blob([bytes], { type: "image/png" })) : "";
 
   drawn.set(id, source);

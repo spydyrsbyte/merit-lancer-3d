@@ -13,14 +13,13 @@
   Keys pressed in the workshop are its own, so they do not move tokens or close windows.
 */
 
-import { Workshop } from "../../engine/shape-workshop/src/workshop.js";
+import { PieceWorkshop } from "./piece-workshop.js";
 import { tokenMechs } from "../canvas/token-mechs.js";
 import { kindOf, say } from "../module.js";
 import { MechDesigner } from "../designer/designer.js";
 import { detailOf } from "./detail.js";
 import { el } from "./dom.js";
 import { TokenTab } from "./token-tab.js";
-import { WorkshopHost } from "./workshop-host.js";
 
 const TABS = ["detail", "token", "workshop"];
 
@@ -35,8 +34,8 @@ export class ItemSheet3D extends foundry.applications.sheets.ItemSheetV2 {
   #root = null;
   #panels = {};
   #buttons = {};
-  #workshop = null;
-  #host = null;
+  #pieces = null;
+  #switching = false;
   #ticket = null;
   #token = null;
   #designer = null;
@@ -45,10 +44,38 @@ export class ItemSheet3D extends foundry.applications.sheets.ItemSheetV2 {
     return kindOf(this.document) === "mech" ? TABS : TABS.filter(tab => tab !== "token");
   }
 
-  showTab(tab) {
-    this.#tab = this.#tabs.includes(tab) ? tab : "detail";
+  async showTab(tab) {
+    if (this.#switching) return;
 
-    if (this.#root) this.#showTab();
+    const next = this.#tabs.includes(tab) ? tab : "detail";
+
+    if (next === this.#tab) return;
+
+    this.#switching = true;
+
+    try {
+      if (this.#tab === "detail") {
+        if (!await this.#leaveDesigner()) return;
+
+        this.#designer?.close();
+        this.#designer = null;
+        this.#panels.detail?.replaceChildren();
+      }
+
+      if (this.#tab === "workshop" && this.#pieces) {
+        if (!await this.#pieces.canClose()) return;
+
+        this.#pieces.close();
+        this.#pieces = null;
+        this.#marked(false, "");
+      }
+
+      this.#tab = next;
+
+      if (this.#root) await this.#showTab();
+    } finally {
+      this.#switching = false;
+    }
   }
 
   async _renderHTML() {
@@ -64,7 +91,23 @@ export class ItemSheet3D extends foundry.applications.sheets.ItemSheetV2 {
   }
 
   async close(options = {}) {
-    if (this.#designer?.isDirty && !options.force) {
+    if (!options.force && !await this.#leaveDesigner()) return this;
+
+    if (this.#pieces && !await this.#pieces.canClose(options.force)) return this;
+
+    this.#pieces?.close();
+    this.#pieces = null;
+    this.#designer?.close();
+    this.#designer = null;
+    this.#token = null;
+    this.#panels.detail?.replaceChildren();
+    this.#panels.token?.replaceChildren();
+
+    return super.close(options);
+  }
+
+  async #leaveDesigner() {
+    if (this.#designer?.isDirty) {
       const choice = await foundry.applications.api.DialogV2.wait({
         window: { title: this.title },
         content: `<p>${say("Designer.Unsaved")}</p>`,
@@ -76,23 +119,11 @@ export class ItemSheet3D extends foundry.applications.sheets.ItemSheetV2 {
         rejectClose: false
       });
 
-      if (choice !== "save" && choice !== "discard") return this;
-      if (choice === "save" && !await this.#designer.save()) return this;
+      if (choice !== "save" && choice !== "discard") return false;
+      if (choice === "save" && !await this.#designer.save()) return false;
     }
 
-    this.#designer?.close();
-    this.#designer = null;
-    this.#panels.detail?.replaceChildren();
-
-    if (this.#workshop && !options.force) {
-      const mayClose = await this.#workshop.desk.closeAll();
-
-      if (!mayClose) return this;
-
-      await this.#host.saving;
-    }
-
-    return super.close(options);
+    return true;
   }
 
   #build() {
@@ -152,19 +183,20 @@ export class ItemSheet3D extends foundry.applications.sheets.ItemSheetV2 {
   }
 
   async #openWorkshop() {
-    if (this.#workshop) return;
+    if (this.#pieces) return;
 
-    const box = el("div", { className: "merit3d-workshop-box" });
+    this.#pieces = new PieceWorkshop(this.document, tokenMechs.motion,
+      (dirty, name) => this.#marked(dirty, name),
+      () => {
+        if (!this.#designer?.isDirty) {
+          this.#designer?.close();
+          this.#designer = null;
+        }
 
-    this.#panels.workshop.replaceChildren(box);
-    this.#host = new WorkshopHost(this.document, tokenMechs.motion, (isUnsaved, name) => this.#marked(isUnsaved, name));
-    this.#workshop = new Workshop(box, this.#host);
-
-    await this.#workshop.desk.openRules(await this.#host.rules());
-
-    const file = await this.#host.fileOf(this.document.system.mechdata.csgid);
-
-    if (file) await this.#workshop.desk.open([file]);
+        this.#token = null;
+      });
+    this.#panels.workshop.replaceChildren(this.#pieces.element);
+    await this.#pieces.open();
   }
 
   #marked(isUnsaved, name) {
